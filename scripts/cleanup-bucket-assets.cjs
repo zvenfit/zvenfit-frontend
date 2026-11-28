@@ -29,6 +29,26 @@ const SITES = new Map([
 ]);
 const WORKFLOW_REF = 'zvenfit/zvenfit-frontend/.github/workflows/cleanup-assets.yml@refs/heads/main';
 
+// https://mimesniff.spec.whatwg.org/#javascript-mime-type
+const classicScriptTypes = new Set([
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-ecmascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+  'text/javascript1.0',
+  'text/javascript1.1',
+  'text/javascript1.2',
+  'text/javascript1.3',
+  'text/javascript1.4',
+  'text/javascript1.5',
+  'text/jscript',
+  'text/livescript',
+  'text/x-ecmascript',
+  'text/x-javascript',
+]);
+
 function options(env) {
   const environment = env.CLEANUP_ENVIRONMENT;
   const bucket = SITES.get(environment)?.s3Bucket;
@@ -203,7 +223,7 @@ function hasCssResourceToken(text, includeStrings) {
 // Unregistered custom properties keep their tokens until substitution. Resolve possible URLs
 // at each var() use, after all stylesheets have been visited, including chains of aliases.
 function cssAssetReferences(refs, site, deployedKeys) {
-  const scriptDeclarations = new Set();
+  const scriptStyles = { declarationList: new Set(), stylesheet: new Set() };
   const styleBases = new Map();
   const literals = new Map();
   const aliases = new Map();
@@ -292,9 +312,11 @@ function cssAssetReferences(refs, site, deployedKeys) {
   function resolve(documentBases) {
     // A CSSOM write may target an element's inline style or a rule in a linked stylesheet.
     for (const [href, base] of documentBases) styleBases.set(href, base);
-    for (const declaration of scriptDeclarations) {
-      const ast = css.parse(declaration, { context: 'declarationList', parseCustomProperty: true });
-      for (const base of styleBases.values()) collect(ast, base);
+    for (const [context, sources] of Object.entries(scriptStyles)) {
+      for (const source of sources) {
+        const ast = css.parse(source, { context, parseCustomProperty: true });
+        for (const base of styleBases.values()) collect(ast, base);
+      }
     }
     for (const [base, names] of consumers) {
       // Set iteration includes newly added aliases and visits each name once even in a cycle.
@@ -304,7 +326,7 @@ function cssAssetReferences(refs, site, deployedKeys) {
       }
     }
   }
-  return { scan, resolve, scriptDeclarations };
+  return { scan, resolve, scriptStyles };
 }
 
 function addModuleReferences(source, base, importMap, visitCode) {
@@ -327,21 +349,18 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, i
     if (inspectNode) inspectNode(node);
     const dynamic = ts.isTemplateExpression(node);
     const addition = ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
-    if (dynamic || addition || ts.isStringLiteralLike(node)) {
+    const argument = enclosingArgument(node);
+    const parent = argument.parent;
+    const urlArgs = urlConstructorArguments(parent);
+    if (dynamic || addition || ts.isStringLiteralLike(node) || urlArgs?.[0] === argument) {
+      if (urlArgs?.[1] === argument) return; // A base URL need not itself identify a file.
       const { text: value, fixed } = script.address(node, origin);
-      const argument = enclosingArgument(node);
-      const parent = argument.parent;
       // Module specifiers resolve against the module URL and are handled by addModuleReferences.
       if (
         parent.moduleSpecifier === argument ||
         (ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword)
       )
         return;
-      const urlArgs =
-        ts.isNewExpression(parent) && ts.isIdentifier(parent.expression) && parent.expression.text === 'URL'
-          ? parent.arguments
-          : undefined;
-      if (urlArgs?.[1] === argument) return; // A base URL need not itself identify a file.
       let knownBase;
       const baseArg = urlArgs?.[1];
       if (baseArg && urlArgs[0] === argument) {
@@ -414,7 +433,7 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, i
     }
     ts.forEachChild(node, visit);
   }
-  visit(script.tree);
+  ts.forEachChild(script.tree, visit);
 }
 
 function constantInitializer(declaration) {
@@ -526,6 +545,11 @@ function memberName(node) {
     return node.argumentExpression.text;
 }
 
+function urlConstructorArguments(node) {
+  if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'URL')
+    return node.arguments;
+}
+
 function enclosingArgument(node) {
   while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
   return node;
@@ -604,7 +628,7 @@ function registrationTarget(node, getChecker, address) {
 
 // A shared script can run under many document bases. Parse and type-check its
 // registrations once; resolve the returned argument nodes in each loading context.
-function scriptCache(origin, scriptDeclarations) {
+function scriptCache(origin, scriptStyles) {
   const scripts = new Map();
   return source => {
     if (!scripts.has(source)) {
@@ -670,7 +694,9 @@ function scriptCache(origin, scriptDeclarations) {
       function addStyleValue(property, valueNode) {
         const value = address(valueNode, origin);
         if (property && value.fixed)
-          scriptDeclarations.add(property === 'cssText' ? value.text : css.ident.encode(property) + ':' + value.text);
+          scriptStyles.declarationList.add(
+            property === 'cssText' ? value.text : css.ident.encode(property) + ':' + value.text,
+          );
         else {
           // An unresolved conditional or interpolation can still contain a literal resource.
           function check(text) {
@@ -696,7 +722,15 @@ function scriptCache(origin, scriptDeclarations) {
         }
       }
       function collectDeclarations(node) {
-        if (ts.isCallExpression(node) && memberName(node.expression) === 'setProperty' && node.arguments.length >= 2) {
+        if (ts.isCallExpression(node) && memberName(node.expression) === 'insertRule' && node.arguments.length) {
+          const rule = address(node.arguments[0], origin);
+          if (!rule.fixed) throw new Error('Cannot verify a computed CSSOM rule');
+          scriptStyles.stylesheet.add(rule.text);
+        } else if (
+          ts.isCallExpression(node) &&
+          memberName(node.expression) === 'setProperty' &&
+          node.arguments.length >= 2
+        ) {
           const property = address(node.arguments[0], origin);
           addStyleValue(property.fixed && property.text, node.arguments[1]);
         } else if (
@@ -716,7 +750,12 @@ function scriptCache(origin, scriptDeclarations) {
             member === 'cssText' ? member : member?.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
           const receiver = node.left.expression;
           // A write to a CSS property can target a style object regardless of its inferred type.
-          if (
+          if (member === 'style' && !isLocalDataObject(receiver)) {
+            // ElementCSSInlineStyle forwards a direct assignment to style.cssText.
+            const value = address(node.right, origin);
+            if (!value.fixed) throw new Error('Cannot verify a computed CSSOM style');
+            scriptStyles.declarationList.add(value.text);
+          } else if (
             memberName(receiver) === 'style' ||
             ((!property || property === 'cssText' || css.lexer.getProperty(property)) && !isLocalDataObject(receiver))
           )
@@ -734,7 +773,8 @@ function scriptCache(origin, scriptDeclarations) {
               const parent = ref.parent;
               return (
                 (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
-                ts.isTemplateSpan(parent)
+                ts.isTemplateSpan(parent) ||
+                urlConstructorArguments(parent)?.includes(ref)
               );
             }),
           );
@@ -1002,7 +1042,7 @@ function addReferences(
             .find(attr => attr.name === 'type')
             ?.value.trim()
             .toLowerCase() || '';
-        if (!type || type === 'module' || /(?:java|ecma)script/.test(type)) {
+        if (!type || type === 'module' || classicScriptTypes.has(type)) {
           // Dynamic import() is also valid in classic scripts.
           graph.entries.push({ source: node.value, base });
         } else if (type === 'importmap') graph.addMap(node.value, base);
@@ -1067,20 +1107,30 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
   const deployedKeys = new Set(objects.map(object => object.Key));
   const htmlObjects = objects.filter(object => object.Key.endsWith('.html'));
   sameSet(pages, new Set(htmlObjects.map(object => object.Key)), 'pages');
+  // ListObjectsV2 omits Content-Type. A directly opened HTML object needs no inbound link.
+  // The release stamps only its lowercase .html pages, so any other HTML document is unverified.
+  const mediaTypes = new Map();
+  for (const { Key: key } of objects) {
+    if (pages.has(key)) continue;
+    const type = client.contentType(key)?.split(';', 1)[0].trim().toLowerCase();
+    if (!type || type === 'text/html' || type === 'application/xhtml+xml')
+      throw new Error('Cannot verify bucket document outside the release page set: ' + key);
+    mediaTypes.set(key, type);
+  }
   const builtRefs = new Set();
   const documentBases = new Map();
   const site = SITES.get(config.environment);
   const verifiedText = new Map();
   const importedFiles = new Set();
   const styles = cssAssetReferences(builtRefs, site, deployedKeys);
-  const scriptFor = scriptCache(new URL(site.siteUrl).origin, styles.scriptDeclarations);
+  const scriptFor = scriptCache(new URL(site.siteUrl).origin, styles.scriptStyles);
   const checkedNavigations = new Set();
   function checkNavigation(key) {
     if (!deployedKeys.has(key) || pages.has(key) || checkedNavigations.has(key)) return;
     // SVG opened by a link is a document. Extensionless objects can have the same media type.
     if (/\.svgz?$/i.test(key)) throw new Error('Cannot verify navigable SVG document: ' + key);
-    const type = client.contentType(key)?.split(';', 1)[0].trim().toLowerCase();
-    if (!type || type === 'text/html' || type.endsWith('/xml') || type.endsWith('+xml')) {
+    const type = mediaTypes.get(key);
+    if (type.endsWith('/xml') || type.endsWith('+xml')) {
       throw new Error('Cannot verify navigable document: ' + key);
     }
     checkedNavigations.add(key);

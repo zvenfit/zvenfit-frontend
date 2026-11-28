@@ -166,6 +166,34 @@ test('local embedded documents stop planning before an SVG dependency can become
   assert.deepEqual(box.run(), [old]);
 });
 
+test('directly accessible HTML objects outside the release page set stop both plans', t => {
+  const used = object('_astro/old.png');
+  for (const [key, type] of [
+    ['campaign.htm', 'Text/HTML; charset=utf-8'],
+    ['campaign', 'text/html'],
+    ['campaign.HTML', 'text/html'],
+    ['_astro/campaign.png', 'text/html'],
+    ['legacy', 'application/xhtml+xml'],
+  ]) {
+    const box = fixture(t, [used, object(key)]);
+    box.client.contentType = name => (name === key ? type : 'application/octet-stream');
+    // Even a matching local file can be opened directly without any incoming link.
+    if (key === 'campaign') fs.writeFileSync(path.join(box.root, 'dist', key), '<img src="/_astro/old.png">');
+    for (const execute of [false, true])
+      assert.throws(
+        () => box.run(execute),
+        error => error.message.includes(key) && /document|HTML/.test(error.message),
+      );
+    assert.deepEqual(box.reports, []);
+    assert.deepEqual(box.removed, []);
+  }
+  const box = fixture(t, [used, object('campaign')]);
+  box.client.contentType = key => (key === 'campaign' ? undefined : 'application/octet-stream');
+  assert.throws(() => box.run(), /campaign/);
+  box.client.contentType = () => 'image/png';
+  assert.deepEqual(box.run(true), [used]);
+});
+
 test('navigating to a same-site SVG stops before its dependent image can become a candidate', t => {
   const used = object('_astro/poster.png');
   const box = fixture(t, [used, object('images/poster.svg'), object('poster')]);
@@ -448,6 +476,30 @@ test('CSSOM setProperty values protect URLs in inline and linked scripts', t => 
   for (const execute of [false, true]) assert.throws(() => box.run(execute), /Cannot verify a computed CSSOM resource/);
 });
 
+test('direct inline style assignments and inserted rules preserve their asset URLs', t => {
+  const used = object('_astro/old.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const index = path.join(dist, 'index.html');
+  for (const source of [
+    'document.body.style = "background-image:url(/_astro/old.png)"',
+    'const style = "background:url(/_astro/old.png)"; document.body["style"] = style',
+    'document.styleSheets[0].insertRule("body {background:url(old.png)}")',
+    'const rule = "body {--hero:url(old.png); background:var(--hero)}"; document.styleSheets[0].insertRule(rule, 0)',
+  ]) {
+    fs.writeFileSync(index, html + '<link rel="stylesheet" href="/_astro/live.css"><script>' + source + '</script>');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+  fs.writeFileSync(index, html + '<script>document.styleSheets[0].insertRule(window.rule)</script>');
+  for (const execute of [false, true]) assert.throws(() => box.run(execute), /computed CSSOM/);
+  assert.deepEqual(box.removed, []);
+});
+
 test('unresolved CSSOM choices check resources in named constant branches', t => {
   const used = object('_astro/old.png');
   const box = fixture(t, [used]);
@@ -720,6 +772,46 @@ test('classic JavaScript asset URLs must exist in the build before cleanup can p
   assert.deepEqual(box.run(true), [stale]);
   fs.writeFileSync(source, 'fetch(`/_astro/${name}.png`)');
   assert.throws(() => box.run(true), /Cannot verify a computed asset URL/);
+});
+
+test('inline classic scripts use the JavaScript MIME essence list', t => {
+  const used = object('_astro/old.png');
+  const box = fixture(t, [used]);
+  const index = path.join(box.root, 'dist/index.html');
+  const page = type => html + '<script type="' + type + '">fetch("_astro/old.png")</script>';
+  for (const type of ['text/jscript', 'TEXT/LIVESCRIPT', 'application/x-ecmascript', 'text/javascript1.5']) {
+    fs.writeFileSync(index, page(type));
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(index, page('application/javascript-data'));
+  assert.deepEqual(box.run(true), [used]);
+  assert.deepEqual(box.removed, []);
+});
+
+test('new URL resolves named filenames against the explicit base at the call site', t => {
+  const used = object('_astro/old.png');
+  const box = fixture(t, [used]);
+  const index = path.join(box.root, 'dist/index.html');
+  const page = source => fs.writeFileSync(index, html + '<script>' + source + '</script>');
+  for (const [environment, origin] of [
+    ['staging', 'https://staging.zvenfit.ru'],
+    ['production', 'https://zvenfit.ru'],
+  ]) {
+    for (const base of ['"' + origin + '/_astro/"', 'base']) {
+      const declareBase = base === 'base' ? 'const base=' + JSON.stringify(origin + '/_astro/') + ';' : '';
+      page(declareBase + 'const file="old.png"; new Image().src=new URL((file),' + base + ').href');
+      for (const execute of [false, true])
+        assert.throws(() => box.run(execute, environment), {
+          message: 'Incomplete dist: missing referenced asset ' + used.Key,
+        });
+    }
+  }
+  assert.deepEqual(box.reports, []);
+  page('const file="old.png"; new Image().src=new URL(file,"https://outside.invalid/_astro/").href');
+  assert.deepEqual(box.run(true), [used]);
+  assert.deepEqual(box.removed, []);
 });
 
 test('inline and emitted templates resolve location.origin before checking the asset path', t => {
@@ -1640,7 +1732,10 @@ function dispatchFixture(t, extra = [object('_astro/stale.js')]) {
   );
   fs.writeFileSync(
     path.join(root, 'metadata'),
-    JSON.stringify({ Metadata: { 'deployed-sha': sha, 'asset-version': '175', 'runtime-config-sha256': digest } }),
+    JSON.stringify({
+      ContentType: 'application/octet-stream',
+      Metadata: { 'deployed-sha': sha, 'asset-version': '175', 'runtime-config-sha256': digest },
+    }),
   );
   fs.writeFileSync(
     path.join(root, 'aws'),
@@ -1649,7 +1744,13 @@ set -eu
 echo "$2" >> calls
 [[ "$1" == s3api && "$3" == --bucket && "$4" == zvenfit-frontend-staging ]]
 case "$2" in
-  head-object) cat metadata ;;
+  head-object)
+    while [[ "$1" != --key ]]; do shift; done
+    if [[ "$2" == "\${STUB_HTML_KEY:-}" ]]; then
+      echo '{"ContentType":"text/html; charset=utf-8"}'
+    else
+      cat metadata
+    fi ;;
   list-objects-v2)
     node -e 'const fs = require("node:fs"); const data = JSON.parse(fs.readFileSync("listing"));
       const removed = fs.existsSync("removed") ? fs.readFileSync("removed", "utf8").split("\\n") : [];
@@ -1797,6 +1898,9 @@ test('the CLI only reads and the dispatch step deletes exactly the verified cand
     'head-object',
     'head-object',
     'list-objects-v2',
+    ...['_astro/live.css', '_astro/app.js', '_astro/font.woff2', '_astro/stale.js', ...Object.keys(runtime)].map(
+      () => 'head-object',
+    ),
     ...Object.keys(runtime).map(() => 'get-object'),
     'get-object',
     'get-object',
@@ -1832,6 +1936,22 @@ test('the CLI only reads and the dispatch step deletes exactly the verified cand
   execFileSync('bash', shell, { cwd: root, env: dispatch });
   assert.deepEqual(fs.readFileSync(path.join(root, 'removed'), 'utf8').trim().split('\n'), ['_astro/stale.js']);
   assert.match(fs.readFileSync(summary, 'utf8'), /Confirmed deletions: 1 of 1/);
+});
+
+test('the dispatch stops before reporting candidates or deleting when a directly served HTML key is found', t => {
+  const { root, dispatch, shell, summary } = dispatchFixture(t, [object('_astro/stale.js'), object('campaign')]);
+  for (const execute of ['false', 'true']) {
+    const result = spawnSync('bash', shell, {
+      cwd: root,
+      env: { ...dispatch, CLEANUP_EXECUTE: execute, STUB_HTML_KEY: 'campaign' },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /document outside the release page set: campaign/);
+    assert.ok(!result.stdout.includes('Candidates:'));
+    assert.equal(fs.existsSync(summary), false);
+    assert.equal(fs.existsSync(path.join(root, 'removed')), false);
+  }
 });
 
 test('a stale dispatch can repeat a dry-run but only the current main policy can delete', t => {
@@ -1883,10 +2003,15 @@ test('an interrupted execute preserves the last confirmed count and key before s
   assert.ok(remaining.includes(keys[1]) && remaining.includes(keys[2]));
 });
 
-test('a candidate table over the UTF-8 summary limit remains complete in the linked attempt log', t => {
-  const objects = Array.from({ length: 9000 }, (_, i) =>
-    object('_astro/' + 'я'.repeat(30) + String(i).padStart(5, '0') + '.css', old, 2),
+// Long legal keys exercise Markdown escaping and the UTF-8 byte limit with a small inventory.
+function largeCandidateTable(extension) {
+  return Array.from({ length: 330 }, (_, i) =>
+    object('_astro/' + '&'.repeat(570) + 'я'.repeat(200) + String(i).padStart(3, '0') + extension, old, 2),
   );
+}
+
+test('a candidate table over the UTF-8 summary limit remains complete in the linked attempt log', t => {
+  const objects = largeCandidateTable('.css');
   const { root, dispatch, shell, summary } = dispatchFixture(t, objects);
   const output = execFileSync('bash', shell, {
     cwd: root,
@@ -1895,23 +2020,21 @@ test('a candidate table over the UTF-8 summary limit remains complete in the lin
     maxBuffer: 4 * 1024 * 1024,
   });
   assert.ok(output.length < 1024 * 1024 && Buffer.byteLength(output) > 1024 * 1024);
-  const listed = [...output.matchAll(/<code>([^<]+)<\/code>/g)].map(m => m[1]);
+  const listed = [...output.matchAll(/<code>([^<]+)<\/code>/g)].map(m => m[1].replaceAll('&#38;', '&'));
   assert.deepEqual(
     listed,
     objects.map(o => o.Key),
   );
   const compact = fs.readFileSync(summary, 'utf8');
   assert.ok(Buffer.byteLength(compact) < 1024 * 1024 - 128);
-  assert.match(compact, /Candidates: \*\*9000\*\* · Total bytes: \*\*18000\*\*/);
+  assert.match(compact, /Candidates: \*\*330\*\* · Total bytes: \*\*660\*\*/);
   assert.match(compact, /LastModified strictly before/);
   assert.ok(compact.includes('[job log](' + dispatch.CLEANUP_JOB_URL + ')'));
   assert.equal(fs.existsSync(path.join(root, 'removed')), false);
 });
 
 test('early execute failures flush every candidate row to the linked log before any deletion', t => {
-  const objects = Array.from({ length: 9000 }, (_, i) =>
-    object('_astro/' + 'я'.repeat(30) + String(i).padStart(5, '0') + '.png'),
-  );
+  const objects = largeCandidateTable('.png');
   const { root, dispatch, shell, summary } = dispatchFixture(t, objects);
   const listingPath = path.join(root, 'listing');
   const listing = JSON.parse(fs.readFileSync(listingPath, 'utf8'));
@@ -1930,7 +2053,7 @@ test('early execute failures flush every candidate row to the linked log before 
     });
     assert.equal(result.status, 1);
     assert.match(result.stderr, reason);
-    const keys = [...result.stdout.matchAll(/<code>([^<]+)<\/code>/g)].map(match => match[1]);
+    const keys = [...result.stdout.matchAll(/<code>([^<]+)<\/code>/g)].map(match => match[1].replaceAll('&#38;', '&'));
     assert.equal(keys.length, objects.length);
     assert.deepEqual(
       keys,

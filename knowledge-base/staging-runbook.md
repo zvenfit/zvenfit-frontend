@@ -277,7 +277,10 @@ released.
    build scripts and checks run in a container with the tracked sources, Node
    toolchain and public site settings. Only its `dist/` output is mounted writable.
    The host keeps the Environment’s OIDC and storage credentials. It reads every HTML
-   object directly from storage, including 404. All pages must carry that
+   object directly from storage, including 404. For every key outside the release's
+   lowercase `.html` page set, it reads the stored Content-Type. Missing types and
+   unexpected HTML or XHTML documents stop planning, including pages accessible
+   only by direct URL. The error identifies the key to investigate. All pages must carry that
    release metadata and match the rebuilt HTML byte for byte, including
    inline CSS and scripts. Every `_astro/` file in the build, including
    indirect dependencies such as fonts, must exist in the bucket. Asset URLs
@@ -320,11 +323,15 @@ released.
    including imports in linked stylesheets and modules.
    Production HTTP links to the site on its default port follow the CDN redirect to HTTPS.
    The planner also reads literal site asset URLs in inline and emitted
-   JavaScript. For concatenations and template literals it follows named string
+   JavaScript, including inline classic scripts with legacy JavaScript MIME types.
+   A filename passed to `new URL()` through a named constant resolves against its
+   explicit base. For concatenations and template literals it follows named string
    constants in the same script, using their lexical scope. Static CSS values
    written by `style.setProperty()`, inline style assignments and
    `setAttribute("style", …)` are checked against document and stylesheet URLs,
-   including values that flow through a CSS custom property. For assignments such as
+   including values that flow through a CSS custom property. Direct `element.style`
+   assignments and rules added with `insertRule()` receive the same resource check.
+   A computed whole style or inserted rule that cannot be resolved stops planning. For assignments such as
    `style.backgroundImage`, the planner checks the CSS value even when the receiver
    has an unknown type or a plain-object fallback. It excludes a local empty data
    object only when all uses of its binding are property writes. Service worker
