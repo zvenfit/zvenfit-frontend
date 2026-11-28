@@ -187,9 +187,12 @@ What the revert does:
   HTML switches, even if a manual cleanup has removed them. The assets of the
   rolled-back release stay in the bucket: a release never deletes assets. The
   [manual cleanup](#manual-asset-cleanup) can resume after the rollback window closes.
-- If an upload pass fails, the later passes do not run. Re-run the failed jobs
-  of the same run, or go through a new pull request; never finish the upload
-  by hand.
+- If an upload pass fails, the later passes stop. Before retrying, check the
+  deployed SHA and pending releases in the `deploy` queue. A later release
+  that includes the change can complete the rollout. If recovery is still
+  needed after that release, dispatch **Release** for current `main` through
+  staging and E2E. Retry the failed deploy job on its original run only while
+  its SHA is current and the queue is clear. [Release recovery](../docs/launch-checklist.md)
 - Deploy protection (the four upload passes, the pre-upload guard, the profile
   field of `scripts/deploy.config.json`, the contract test) has been in `main`
   since v3.0.12, before release A. The revert of release A cannot remove it: it
@@ -302,8 +305,8 @@ released.
    their names are outside `_astro/`. An external script in inline SVG receives the same
    check. Its `href` takes precedence over the legacy `xlink:href`. When a script
    sets the URL of a DOM script or stylesheet link, the referenced local code
-   and its imports are checked against storage. A dynamic link with an
-   unverified media type stops planning and reports the key.
+   and its imports are checked against storage. A lookup by element ID can also return a script or a link.
+   A local dynamic link with an unverified media type stops planning and reports the key.
    For `<link rel="manifest">`, the planner compares the deployed web manifest with the build
    and resolves image sources, including shortcut icons, relative to the manifest URL.
    An external or unreadable manifest stops the plan before any candidates are reported.
@@ -359,7 +362,11 @@ released.
    `setAttribute("style", …)` are checked against document and stylesheet URLs,
    including values that flow through a CSS custom property. A bound
    `setProperty` setter is checked at its calls, including arguments fixed
-   by `bind()`. If the setter is passed to an unknown caller, the plan stops. Direct `element.style`
+   by `bind()`. If the setter is passed to an unknown caller, the plan stops.
+   `Object.assign` on a DOM style checks properties from literals and from
+   named sources, including spreads and direct writes to their properties.
+   An unknown source stops planning.
+   Direct `element.style`
    assignments, declarations appended through `cssText +=` and rules added with
    `insertRule()` receive the same resource check. The same applies to
    `CSSStyleSheet.replaceSync()`, `replace()` and stylesheet text assigned to a

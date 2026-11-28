@@ -749,7 +749,14 @@ function scriptCache(origin, scriptStyles) {
       const tree = ts.createSourceFile('asset.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
       let checker;
       const getChecker = () => (checker ??= scriptChecker(tree));
-      const bindingOf = node => getChecker().getSymbolAtLocation(node)?.valueDeclaration;
+      const bindingOf = node => {
+        const checker = getChecker();
+        const symbol =
+          ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+            ? checker.getShorthandAssignmentValueSymbol(node.parent)
+            : checker.getSymbolAtLocation(node);
+        return symbol?.valueDeclaration;
+      };
       const urlBaseBindings = new Map();
       // Use the same string operands for exact URLs and for markup with runtime substitutions.
       function stringParts(node) {
@@ -815,10 +822,7 @@ function scriptCache(origin, scriptStyles) {
         function inspect(node) {
           if (!valid) return;
           if (ts.isIdentifier(node) && node !== declaration.name && node.text === declaration.name.text) {
-            const binding = ts.isShorthandPropertyAssignment(node.parent)
-              ? getChecker().getShorthandAssignmentValueSymbol(node.parent)?.valueDeclaration
-              : bindingOf(node);
-            if (binding === declaration) {
+            if (bindingOf(node) === declaration) {
               used = true;
               valid = accepts(enclosingArgument(node));
             }
@@ -969,17 +973,82 @@ function scriptCache(origin, scriptStyles) {
           }
         }
       }
-      function recordDomLoad(receiver, name, target) {
-        if (!['src', 'href'].includes(name)) return;
+      function domRole(receiver) {
         const tag = createdTag(receiver);
-        if (
-          (name === 'src' && hasDomType(receiver, ['HTMLScriptElement'])) ||
-          (name === 'href' && hasDomType(receiver, ['SVGScriptElement'])) ||
-          tag === 'script'
-        )
-          domLoads.push({ target, kind: 'js' });
-        else if (name === 'href' && (tag === 'link' || hasDomType(receiver, ['HTMLLinkElement'])))
-          domLoads.push({ target, kind: 'link' });
+        if (tag === 'script' || hasDomType(receiver, ['HTMLScriptElement', 'SVGScriptElement'])) return 'js';
+        if (tag === 'link' || hasDomType(receiver, ['HTMLLinkElement'])) return 'link';
+        // getElementById() and arbitrary selectors can return an existing link or script.
+        if (!tag && hasDomType(receiver, ['HTMLElement', 'Element', 'SVGElement'])) return 'element';
+      }
+      function recordDomLoad(receiver, name, target) {
+        if (name !== undefined && !['src', 'href', 'xlink:href'].includes(name)) return;
+        const kind = domRole(receiver);
+        if (kind && !(name === 'src' && kind === 'link')) domLoads.push({ target, kind });
+      }
+      function checkAssignedProperties(call) {
+        const receiver = call.arguments[0];
+        const style =
+          resolvedMember(receiver) === 'style' || hasDomType(receiver, ['CSSStyleDeclaration', 'CSSStyleProperties']);
+        if (!style && !domRole(receiver)) return;
+        const seen = new Set();
+        function checkProperty(name, value) {
+          if (style) {
+            const property = name === 'cssText' ? name : name.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+            addStyleValue(property, value);
+          } else recordDomLoad(receiver, name, value);
+        }
+        function inspect(source) {
+          if (seen.has(source)) return;
+          seen.add(source);
+          if (ts.isParenthesizedExpression(source)) return inspect(source.expression);
+          if (ts.isIdentifier(source)) {
+            const declaration = bindingOf(source);
+            const init = constantInitializer(declaration);
+            // Include direct writes to the source and reject mutations through unknown aliases.
+            if (
+              init &&
+              everyUse(declaration, ref => {
+                const use = ref.parent;
+                if (ts.isSpreadAssignment(use)) return true;
+                if (ts.isCallExpression(use))
+                  return (
+                    use.expression.getText() === 'Object.assign' &&
+                    use.arguments.includes(ref) &&
+                    use.arguments[0] !== ref
+                  );
+                if (use.expression !== ref) return false;
+                const name = resolvedMember(use);
+                const assignment = use.parent;
+                if (
+                  name === undefined ||
+                  !ts.isBinaryExpression(assignment) ||
+                  assignment.left !== use ||
+                  assignment.operatorToken.kind !== ts.SyntaxKind.EqualsToken
+                )
+                  return false;
+                checkProperty(name, assignment.right);
+                return true;
+              })
+            )
+              return inspect(init);
+          }
+          if (!ts.isObjectLiteralExpression(source))
+            throw new Error('Cannot verify Object.assign source for DOM properties');
+          for (const prop of source.properties) {
+            if (ts.isSpreadAssignment(prop)) {
+              inspect(prop.expression);
+              continue;
+            }
+            if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop))
+              throw new Error('Cannot verify Object.assign property for DOM element');
+            const key = ts.isComputedPropertyName(prop.name)
+              ? address(prop.name.expression, origin)
+              : { text: prop.name.text, fixed: true };
+            if (!key.fixed) throw new Error('Cannot verify computed Object.assign property for DOM element');
+            checkProperty(key.text, prop.initializer ?? prop.name);
+          }
+        }
+        for (const source of call.arguments.slice(1)) inspect(source);
       }
       // DOM insertion methods concatenate their text arguments. A Text node contributes
       // the string passed to createTextNode(), including when held in a lexical const.
@@ -1029,21 +1098,21 @@ function scriptCache(origin, scriptStyles) {
           recordDomLoad(node.left.expression, resolvedMember(node.left), node.right);
         if ((method === 'setAttribute' || method === 'setAttributeNS') && node.arguments.length >= 2) {
           const index = method === 'setAttributeNS' ? 1 : 0;
-          const name = address(node.arguments[index], origin);
-          if (name.fixed && node.arguments[index + 1])
-            recordDomLoad(node.expression.expression, name.text.toLowerCase(), node.arguments[index + 1]);
-        }
-        if (method === 'assign' && node.expression.expression.getText() === 'Object' && node.arguments.length > 1) {
-          for (const source of node.arguments.slice(1)) {
-            if (ts.isObjectLiteralExpression(source)) {
-              for (const prop of source.properties) {
-                if (ts.isPropertyAssignment(prop)) recordDomLoad(node.arguments[0], prop.name.text, prop.initializer);
-                else if (ts.isShorthandPropertyAssignment(prop))
-                  recordDomLoad(node.arguments[0], prop.name.text, prop.name);
-              }
+          const attribute = node.arguments[index];
+          const target = node.arguments[index + 1];
+          if (target) {
+            const name = address(attribute, origin);
+            if (name.fixed) recordDomLoad(node.expression.expression, name.text.toLowerCase(), target);
+            else {
+              const type = getChecker().getTypeAtLocation(attribute);
+              const types = type.isUnion() ? type.types : [type];
+              const names = types.every(t => t.isStringLiteral()) ? types.map(t => t.value.toLowerCase()) : [undefined];
+              for (const possible of names) recordDomLoad(node.expression.expression, possible, target);
             }
           }
         }
+        if (method === 'assign' && node.expression.expression.getText() === 'Object' && node.arguments.length > 1)
+          checkAssignedProperties(node);
         if (call && method === undefined && ts.isElementAccessExpression(node.expression)) {
           const type = getChecker().getTypeAtLocation(node.expression.argumentExpression);
           const possibleTypes = type.isUnion() ? type.types : [type];
@@ -1259,7 +1328,7 @@ function codeGraph(
     if (seen.has(identity)) return;
     seen.add(identity);
     const source = readVerifiedText(key);
-    if (kind === 'link') {
+    if (kind === 'link' || kind === 'element') {
       const mediaType = mediaTypes.get(key);
       if (mediaType === 'text/css') kind = 'css';
       else if (classicScriptTypes.has(mediaType)) kind = 'js';

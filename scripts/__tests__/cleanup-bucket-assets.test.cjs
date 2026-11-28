@@ -210,6 +210,61 @@ test('DOM script and stylesheet loads verify live bytes and their transitive dep
   }
 });
 
+test('script and stylesheet URLs set through DOM lookups and conditional attributes reach live dependencies', t => {
+  const old = object('_astro/old.png');
+  const entry = object('campaign');
+  const box = fixture(t, [old, entry]);
+  const dist = path.join(box.root, 'dist');
+  const read = box.client.readAsset;
+  const css = 'body{background:url(/_astro/old.png)}';
+  box.client.contentType = key => (key === entry.Key ? 'text/css' : 'application/octet-stream');
+  box.client.readAsset = key => (key === entry.Key ? Buffer.from(css) : read(key));
+  const page = script =>
+    fs.writeFileSync(
+      path.join(dist, 'index.html'),
+      html + '<link id="theme" rel="stylesheet"><script>' + script + '</script>',
+    );
+  for (const script of [
+    'document.getElementById("theme").href="/campaign"',
+    'const l=document.createElement("link");l.rel="stylesheet";l.setAttribute(window.test?"href":"title","/campaign");document.head.append(l)',
+    'const spec={href:"/campaign",rel:"stylesheet"};document.head.append(Object.assign(document.createElement("link"),spec))',
+  ]) {
+    page(script);
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + entry.Key });
+  }
+  fs.writeFileSync(path.join(dist, entry.Key), css);
+  assert.throws(() => box.run(true), { message: 'Incomplete dist: missing referenced asset ' + old.Key });
+  fs.writeFileSync(path.join(dist, old.Key), '');
+  assert.deepEqual(box.run(true), []);
+  assert.deepEqual(box.removed, []);
+});
+
+test('Object.assign applies CSS properties from literals, named sources and spreads', t => {
+  const old = object('_astro/old.png');
+  const other = object('_astro/unused.png');
+  const box = fixture(t, [old, other]);
+  const dist = path.join(box.root, 'dist');
+  const page = source => fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + source + '</script>');
+  for (const source of [
+    'Object.assign(document.body.style,{backgroundImage:"url(/_astro/old.png)"})',
+    'const style=document.body.style;const source={backgroundImage:"url(/_astro/old.png)"};Object.assign(style,source)',
+    'const source={backgroundImage:"url(/_astro/old.png)"};Object.assign(document.body.style,{...source,color:"black"})',
+    'const backgroundImage="url(/_astro/old.png)";Object.assign(document.body.style,{backgroundImage})',
+    'Object.assign(document.body.style,{cssText:"background-image:url(/_astro/old.png)"})',
+  ]) {
+    page(source);
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + old.Key });
+  }
+  fs.writeFileSync(path.join(dist, old.Key), '');
+  assert.deepEqual(box.run(true), [other]);
+  page('Object.assign(document.body.style,window.styles)');
+  assert.throws(() => box.run(true), /Object.assign/);
+  page('Object.assign({},window.unrelated)');
+  assert.deepEqual(box.run(true), [other]);
+});
+
 test('bound setProperty verifies the CSS at each use of the bound setter', t => {
   const used = object('_astro/old.png');
   const unused = object('_astro/unused.png');
