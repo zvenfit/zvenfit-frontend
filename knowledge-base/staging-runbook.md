@@ -305,8 +305,12 @@ released.
    their names are outside `_astro/`. An external script in inline SVG receives the same
    check. Its `href` takes precedence over the legacy `xlink:href`. When a script
    sets the URL of a DOM script or stylesheet link, the referenced local code
-   and its imports are checked against storage. A lookup by element ID can also return a script or a link.
-   A local dynamic link with an unverified media type stops planning and reports the key.
+   and its imports are checked against storage. For a local helper the planner follows the
+   receiver and URL at each direct call. It also checks a script or link copied with
+   `cloneNode()`. A lookup by ID can return several kinds of elements. If its URL identifies
+   a verified raster image, planning continues. An unverified media type stops the plan
+   and identifies the key. A CSS module served as `text/css` is scanned for dependencies
+   even when its URL has no file extension.
    For `<link rel="manifest">`, the planner compares the deployed web manifest with the build
    and resolves image sources, including shortcut icons, relative to the manifest URL.
    An external or unreadable manifest stops the plan before any candidates are reported.
@@ -351,7 +355,11 @@ released.
    It parses markup strings in those scripts as HTML fragments, including attributes
    assembled from constants, string concatenation or joined string arrays, and
    complete attributes surrounded by runtime text. Image URLs and srcsets
-   receive the document's base URL. An unresolved filename under an explicit
+   receive the document's base URL. A URL in a `data-*` attribute can be assigned
+   later by a script, so the planner checks matching bucket keys at both the original
+   and final document bases. A `FontFace` source list is parsed as CSS in its loading
+   context. A binary font source already contains the font bytes.
+   An unresolved filename under an explicit
    `_astro/` path stops planning. HTML or URLs supplied entirely by an external
    service at runtime are outside the verified build.
    A filename passed to `new URL()` through a named constant resolves against its
@@ -365,6 +373,9 @@ released.
    by `bind()`. If the setter is passed to an unknown caller, the plan stops.
    `Object.assign` on a DOM style checks properties from literals and from
    named sources, including spreads and direct writes to their properties.
+   Assigning the element's own `style` property or setting an attribute that
+   can name the inline style also checks the CSS, including `setAttributeNS`
+   with a null namespace.
    An unknown source stops planning.
    Direct `element.style`
    assignments, declarations appended through `cssText +=` and rules added with

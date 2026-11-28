@@ -265,6 +265,155 @@ test('Object.assign applies CSS properties from literals, named sources and spre
   assert.deepEqual(box.run(true), [other]);
 });
 
+test('DOM helper arguments and clones verify the loaded bytes and dependencies', t => {
+  const used = object('_astro/helper.png');
+  const unused = object('_astro/unused.png');
+  for (const [tag, attr, key, type, content] of [
+    ['script', 'src', 'js/widget.js', 'text/javascript', 'new Image().src="/_astro/helper.png"'],
+    ['link', 'href', 'theme', 'text/css', 'body{background:url(/_astro/helper.png)}'],
+  ]) {
+    const box = fixture(t, [used, unused, object(key)]);
+    const dist = path.join(box.root, 'dist');
+    const read = box.client.readAsset;
+    box.client.contentType = k => (k === key ? type : 'application/octet-stream');
+    box.client.readAsset = k => (k === key ? Buffer.from(content) : read(k));
+    const element = 'document.createElement("' + tag + '")';
+    for (const load of [
+      'function load(el){el.' + attr + '="/' + key + '"} const widget=' + element + ';load(widget)',
+      'function load(el,url){el.' + attr + '=url} const widget=' + element + ';load(widget,"/' + key + '")',
+      'const widget=' + element + '.cloneNode();widget.' + attr + '="/' + key + '"',
+      'const widget=' + element + ';Reflect.set(widget,"' + attr + '","/' + key + '")',
+      'const load=(el,url)=>{el.' + attr + '=url};const widget=' + element + ';load(widget,"/' + key + '")',
+    ]) {
+      fs.writeFileSync(
+        path.join(dist, 'index.html'),
+        html + '<script>' + load + ';widget.rel="stylesheet";document.head.append(widget)</script>',
+      );
+      for (const execute of [false, true]) {
+        assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + key });
+        fs.writeFileSync(path.join(dist, key), '');
+        assert.throws(() => box.run(execute), /Live code differs from dist/);
+        fs.writeFileSync(path.join(dist, key), content);
+        assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+        fs.writeFileSync(path.join(dist, used.Key), '');
+        assert.deepEqual(box.run(execute), [unused]);
+        fs.unlinkSync(path.join(dist, used.Key));
+        fs.unlinkSync(path.join(dist, key));
+      }
+    }
+    assert.deepEqual(box.removed, []);
+  }
+});
+
+test('inline style set through a DOM property bag or a possible style attribute protects the background', t => {
+  const used = object('_astro/paint.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const value = '"background-image:url(/_astro/paint.png)"';
+  for (const source of [
+    'Object.assign(document.body,{style:' + value + '})',
+    'Reflect.set(document.body,"style",' + value + ')',
+    'const options={style:' + value + '};Object.assign(document.createElement("div"),options)',
+    'document.body.setAttributeNS(null,"style",' + value + ')',
+    'document.body.setAttribute(window.flag?"style":"title",' + value + ')',
+  ]) {
+    fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + source + '</script>');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+    fs.writeFileSync(path.join(dist, used.Key), '');
+    assert.deepEqual(box.run(true), [unused]);
+    fs.unlinkSync(path.join(dist, used.Key));
+  }
+});
+
+test('a CSS module import follows the stylesheet media type for extensionless module URLs', t => {
+  const used = object('_astro/module.png');
+  const unused = object('_astro/unused.png');
+  const entry = 'theme';
+  const box = fixture(t, [used, unused, object(entry)]);
+  const dist = path.join(box.root, 'dist');
+  box.client.contentType = k => (k === entry ? 'text/css; charset=utf-8' : 'application/octet-stream');
+  fs.writeFileSync(path.join(dist, entry), 'body{background:url(/_astro/module.png)}');
+  for (const load of [
+    'import sheet from "/theme" with {type:"css"};document.adoptedStyleSheets=[sheet]',
+    'import("/theme",{with:{type:"css"}}).then(m=>document.adoptedStyleSheets=[m.default])',
+  ]) {
+    fs.writeFileSync(path.join(dist, 'index.html'), html + '<script type="module">' + load + '</script>');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+    fs.writeFileSync(path.join(dist, used.Key), '');
+    assert.deepEqual(box.run(true), [unused]);
+    fs.unlinkSync(path.join(dist, used.Key));
+  }
+});
+
+test('lazy image data URLs resolve relative to the document at the time of the DOM write', t => {
+  const used = object('_astro/lazy.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = (value, base = '') =>
+    fs.writeFileSync(
+      path.join(dist, 'index.html'),
+      html +
+        '<img data-src="' +
+        value +
+        '">' +
+        base +
+        '<script>const img=document.querySelector("img");img.src=img.dataset.src</script>',
+    );
+  for (const [value, base] of [['_astro/lazy.png'], ['./_astro/lazy.png'], ['lazy.png', '<base href="/_astro/">']]) {
+    page(value, base);
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+  page('https://external.invalid/_astro/unused.png');
+  assert.deepEqual(box.run(true), [unused]);
+});
+
+test('FontFace parses its CSS source list including local names and URL fallbacks', t => {
+  const used = object('_astro/brand.woff2');
+  const unused = object('_astro/unused.woff2');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = expr =>
+    fs.writeFileSync(
+      path.join(dist, 'index.html'),
+      html + '<script>const face=new FontFace("Brand",' + expr + ');document.fonts.add(face);face.load()</script>',
+    );
+  page('"local(Brand), url(_astro/brand.woff2) format(woff2)"');
+  for (const execute of [false, true])
+    assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+  page('"url(https://external.invalid/_astro/unused.woff2)"');
+  assert.deepEqual(box.run(), [unused]);
+  page('new Uint8Array(16)');
+  assert.deepEqual(box.run(), [unused]);
+  page('window.fontSource');
+  for (const execute of [false, true]) assert.throws(() => box.run(execute), /computed FontFace source/);
+});
+
+test('a raster image assigned via getElementById allows planning for unrelated stale assets', t => {
+  const unused = object('_astro/unused.png');
+  const key = 'images/hero.png';
+  const box = fixture(t, [unused, object(key)]);
+  const dist = path.join(box.root, 'dist');
+  fs.mkdirSync(path.join(dist, 'images'));
+  fs.writeFileSync(path.join(dist, key), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  box.client.contentType = k => (k === key ? 'image/png' : 'application/octet-stream');
+  fs.writeFileSync(
+    path.join(dist, 'index.html'),
+    html + '<img id="hero"><script>document.getElementById("hero").src="/images/hero.png"</script>',
+  );
+  for (const execute of [false, true]) assert.deepEqual(box.run(execute), [unused]);
+  assert.deepEqual(box.removed, []);
+});
+
 test('bound setProperty verifies the CSS at each use of the bound setter', t => {
   const used = object('_astro/old.png');
   const unused = object('_astro/unused.png');

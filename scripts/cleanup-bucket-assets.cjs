@@ -52,6 +52,15 @@ const classicScriptTypes = new Set([
   'text/x-ecmascript',
   'text/x-javascript',
 ]);
+const rasterTypes = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+]);
 
 function options(env) {
   const environment = env.CLEANUP_ENVIRONMENT;
@@ -214,6 +223,15 @@ function addAssetUrl(refs, value, base, site) {
   if (key) refs.add(key);
 }
 
+// Arbitrary CSS strings and data-* attributes can be text or asset URLs.
+function addPossibleAsset(refs, value, base, site, deployedKeys) {
+  const key =
+    base instanceof ErrorPageUrl && base.referenceKind(value) === 'relative'
+      ? base.assetSuffixes.get(siteKey(value, base, site))
+      : assetKey(value, base, site);
+  if (deployedKeys.has(key)) refs.add(key);
+}
+
 const cssImageFunctions = new Set(['url', 'image-set', '-webkit-image-set', 'image', 'src']);
 
 function hasCssResourceToken(text, includeStrings) {
@@ -247,14 +265,7 @@ function cssAssetReferences(refs, site, deployedKeys) {
   }
 
   function addPossibleUrl(value, base) {
-    // Strings can also be font names or ordinary text. Only a matching bucket object is at risk.
-    if (base instanceof ErrorPageUrl && base.referenceKind(value) === 'relative') {
-      const key = base.assetSuffixes.get(siteKey(value, base, site));
-      if (key) refs.add(key);
-    } else {
-      const key = assetKey(value, base, site);
-      if (deployedKeys.has(key)) refs.add(key);
-    }
+    addPossibleAsset(refs, value, base, site, deployedKeys);
   }
 
   function collect(ast, base, visitCode, finalBase = base, svgValue = false) {
@@ -954,6 +965,7 @@ function scriptCache(origin, scriptStyles) {
         });
       }
       const domLoads = [];
+      const fontSources = new Set();
       function createdTag(node, seen = new Set()) {
         if (seen.has(node)) return;
         seen.add(node);
@@ -965,6 +977,7 @@ function scriptCache(origin, scriptStyles) {
         }
         if (ts.isCallExpression(node)) {
           const method = resolvedMember(node.expression);
+          if (method === 'cloneNode') return createdTag(node.expression.expression, seen);
           const tag =
             method === 'createElement' ? node.arguments[0] : method === 'createElementNS' && node.arguments[1];
           if (tag) {
@@ -978,25 +991,96 @@ function scriptCache(origin, scriptStyles) {
         if (tag === 'script' || hasDomType(receiver, ['HTMLScriptElement', 'SVGScriptElement'])) return 'js';
         if (tag === 'link' || hasDomType(receiver, ['HTMLLinkElement'])) return 'link';
         // getElementById() and arbitrary selectors can return an existing link or script.
-        if (!tag && hasDomType(receiver, ['HTMLElement', 'Element', 'SVGElement'])) return 'element';
+        if (!tag && hasDomType(receiver, ['HTMLElement', 'Element', 'SVGElement', 'Node'])) return 'element';
+      }
+      function parameterOf(node, seen = new Set()) {
+        if (ts.isParenthesizedExpression(node)) return parameterOf(node.expression, seen);
+        if (!ts.isIdentifier(node)) return;
+        const binding = bindingOf(node);
+        if (!binding || seen.has(binding)) return;
+        if (ts.isParameter(binding)) return binding;
+        seen.add(binding);
+        const init = constantInitializer(binding);
+        if (init) return parameterOf(init, seen);
+      }
+      // Substitute receiver and URL together so calls to a helper keep their original pairing.
+      function forDomArguments(args, check, visited = new Set()) {
+        const params = args.map(node => parameterOf(node));
+        const fn = params.find(Boolean)?.parent;
+        if (!fn) return check(...args);
+        if (visited.has(fn)) throw new Error('Cannot verify a recursive DOM helper');
+        const next = new Set([...visited, fn]);
+        for (const param of params.filter(p => p?.parent === fn)) {
+          if (param.dotDotDotToken || !everyUse(param, ref => !ts.isAssignmentTarget(ref)))
+            throw new Error('Cannot verify a reassigned DOM helper argument');
+        }
+        function visitCall(call) {
+          if (call.arguments.some(ts.isSpreadElement)) throw new Error('Cannot verify spread DOM helper arguments');
+          const actual = args.map((arg, i) => {
+            const param = params[i];
+            if (param?.parent !== fn) return arg;
+            const value = call.arguments[fn.parameters.indexOf(param)];
+            if (param.initializer && !value) return param.initializer;
+            if (
+              !value ||
+              (param.initializer &&
+                getChecker().isTypeAssignableTo(getChecker().getUndefinedType(), getChecker().getTypeAtLocation(value)))
+            )
+              throw new Error('Cannot verify optional DOM helper argument');
+            return value;
+          });
+          forDomArguments(actual, check, next);
+        }
+        const ref = enclosingArgument(fn);
+        if (ts.isCallExpression(ref.parent) && ref.parent.expression === ref) return visitCall(ref.parent);
+        const binding = ts.isFunctionDeclaration(fn) ? fn : ref.parent;
+        if (
+          (!ts.isFunctionDeclaration(binding) && !constantInitializer(binding)) ||
+          !binding.name ||
+          !everyUse(binding, use => {
+            if (!ts.isCallExpression(use.parent) || use.parent.expression !== use) return false;
+            visitCall(use.parent);
+            return true;
+          })
+        )
+          throw new Error('Cannot verify calls to a DOM helper');
       }
       function recordDomLoad(receiver, name, target) {
         if (name !== undefined && !['src', 'href', 'xlink:href'].includes(name)) return;
-        const kind = domRole(receiver);
-        if (kind && !(name === 'src' && kind === 'link')) domLoads.push({ target, kind });
+        const param = parameterOf(receiver);
+        if (!domRole(receiver) && (!param || name === undefined)) return;
+        // A reassigned receiver can still be an element. Verify its target using the stored MIME type.
+        if (param && !everyUse(param, ref => !ts.isAssignmentTarget(ref))) {
+          forDomArguments([target], url => domLoads.push({ target: url, kind: 'element' }));
+          return;
+        }
+        forDomArguments([receiver, target], (element, url) => {
+          const kind = domRole(element);
+          if (kind && !(name === 'src' && kind === 'link')) domLoads.push({ target: url, kind });
+        });
       }
-      function checkAssignedProperties(call) {
-        const receiver = call.arguments[0];
+      function domPropertyWriter(receiver) {
         const style =
           resolvedMember(receiver) === 'style' || hasDomType(receiver, ['CSSStyleDeclaration', 'CSSStyleProperties']);
-        if (!style && !domRole(receiver)) return;
-        const seen = new Set();
-        function checkProperty(name, value) {
+        // Specialized elements such as HTMLBodyElement also forward .style to cssText.
+        const type = getChecker().getTypeAtLocation(receiver);
+        const inlineStyle = getChecker()
+          .getNonNullableType(type)
+          .getProperty('style')
+          ?.declarations?.some(d => d.parent.name?.text === 'ElementCSSInlineStyle');
+        if (!style && !inlineStyle && !domRole(receiver)) return;
+        return (name, value) => {
           if (style) {
             const property = name === 'cssText' ? name : name.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
             addStyleValue(property, value);
-          } else recordDomLoad(receiver, name, value);
-        }
+          } else if (name === 'style') addStyleValue('cssText', value);
+          else recordDomLoad(receiver, name, value);
+        };
+      }
+      function checkAssignedProperties(receiver, sources) {
+        const checkProperty = domPropertyWriter(receiver);
+        if (!checkProperty) return;
+        const seen = new Set();
         function inspect(source) {
           if (seen.has(source)) return;
           seen.add(source);
@@ -1048,7 +1132,7 @@ function scriptCache(origin, scriptStyles) {
             checkProperty(key.text, prop.initializer ?? prop.name);
           }
         }
-        for (const source of call.arguments.slice(1)) inspect(source);
+        for (const source of sources) inspect(source);
       }
       // DOM insertion methods concatenate their text arguments. A Text node contributes
       // the string passed to createTextNode(), including when held in a lexical const.
@@ -1102,17 +1186,34 @@ function scriptCache(origin, scriptStyles) {
           const target = node.arguments[index + 1];
           if (target) {
             const name = address(attribute, origin);
-            if (name.fixed) recordDomLoad(node.expression.expression, name.text.toLowerCase(), target);
-            else {
-              const type = getChecker().getTypeAtLocation(attribute);
-              const types = type.isUnion() ? type.types : [type];
-              const names = types.every(t => t.isStringLiteral()) ? types.map(t => t.value.toLowerCase()) : [undefined];
-              for (const possible of names) recordDomLoad(node.expression.expression, possible, target);
+            const type = getChecker().getTypeAtLocation(attribute);
+            const types = type.isUnion() ? type.types : [type];
+            const names = name.fixed
+              ? [name.text.toLowerCase()]
+              : types.every(t => t.isStringLiteral())
+                ? types.map(t => t.value.toLowerCase())
+                : [undefined];
+            for (const possible of names) {
+              if (possible === undefined || possible === 'style') {
+                const ns = index && address(node.arguments[0], origin);
+                if (!ns || !ns.fixed || !ns.text) addStyleValue('cssText', target);
+              }
+              recordDomLoad(node.expression.expression, possible, target);
             }
           }
         }
         if (method === 'assign' && node.expression.expression.getText() === 'Object' && node.arguments.length > 1)
-          checkAssignedProperties(node);
+          forDomArguments([node.arguments[0]], receiver => checkAssignedProperties(receiver, node.arguments.slice(1)));
+        if (method === 'set' && node.expression.expression.getText() === 'Reflect' && node.arguments.length >= 3) {
+          const [object, key, value, receiver = object] = node.arguments;
+          forDomArguments([receiver], element => {
+            const write = domPropertyWriter(element);
+            if (!write) return;
+            const name = address(key, origin);
+            if (!name.fixed) throw new Error('Cannot verify a computed DOM property in Reflect.set');
+            write(name.text, value);
+          });
+        }
         if (call && method === undefined && ts.isElementAccessExpression(node.expression)) {
           const type = getChecker().getTypeAtLocation(node.expression.argumentExpression);
           const possibleTypes = type.isUnion() ? type.types : [type];
@@ -1155,6 +1256,32 @@ function scriptCache(origin, scriptStyles) {
         }
         if (
           ts.isNewExpression(node) &&
+          node.arguments?.length >= 2 &&
+          (node.expression.text === 'FontFace' || hasDomType(node, ['FontFace']))
+        ) {
+          const fontSource = node.arguments[1];
+          const value = address(fontSource, origin);
+          if (value.fixed) fontSources.add(value.text);
+          else {
+            // The DOM signature accepts a CSS string or binary bytes; only binary inputs need no scan.
+            const checker = getChecker();
+            const parameter = checker.getResolvedSignature(node)?.declaration?.parameters?.[1];
+            const accepted = parameter?.type && checker.getTypeFromTypeNode(parameter.type);
+            const binary = accepted?.isUnion() && accepted.types.filter(t => !(t.flags & ts.TypeFlags.StringLike));
+            const source = checker.getTypeAtLocation(fontSource);
+            if (
+              !binary ||
+              !(source.isUnion() ? source.types : [source]).every(
+                part =>
+                  !(part.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) &&
+                  binary.some(t => checker.isTypeAssignableTo(part, t)),
+              )
+            )
+              throw new Error('Cannot verify a computed FontFace source');
+          }
+        }
+        if (
+          ts.isNewExpression(node) &&
           node.arguments?.length &&
           (node.expression.text === 'CSSStyleSheet' || hasDomType(node, ['CSSStyleSheet']))
         ) {
@@ -1179,12 +1306,6 @@ function scriptCache(origin, scriptStyles) {
           const rule = address(node.arguments[0], origin);
           if (!rule.fixed) throw new Error('Cannot verify a computed CSSOM rule');
           scriptStyles.stylesheet.add(rule.text);
-        } else if (
-          method === 'setAttribute' &&
-          node.arguments.length >= 2 &&
-          address(node.arguments[0], origin).text.toLowerCase() === 'style'
-        ) {
-          addStyleValue('cssText', node.arguments[1]);
         } else if (
           ts.isBinaryExpression(node) &&
           (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left)) &&
@@ -1237,6 +1358,7 @@ function scriptCache(origin, scriptStyles) {
         tree,
         origin,
         domLoads,
+        fontSources,
         address,
         onlyUsedInComposition,
         onlyUsedAsUrlBase,
@@ -1280,6 +1402,7 @@ function codeGraph(
     const bases = workerBase ? [workerBase] : [...new Set([parsingBase, documentBase])];
     const script = scriptFor(source);
     const registrations = script.registrations();
+    for (const value of script.fontSources) for (const base of bases) scanCss(value, 'value', base, visitCode);
     for (const { target, kind } of script.domLoads) {
       for (const base of bases) {
         const url = workerAddress(target, base, scriptUrl, site, node => script.address(node, script.origin));
@@ -1328,13 +1451,17 @@ function codeGraph(
     if (seen.has(identity)) return;
     seen.add(identity);
     const source = readVerifiedText(key);
+    const mediaType = mediaTypes.get(key);
     if (kind === 'link' || kind === 'element') {
-      const mediaType = mediaTypes.get(key);
       if (mediaType === 'text/css') kind = 'css';
       else if (classicScriptTypes.has(mediaType)) kind = 'js';
+      else if (kind === 'element' && rasterTypes.has(mediaType)) return;
       else throw new Error('Cannot verify a dynamic link with media type ' + mediaType + ': ' + key);
     }
-    if (kind === 'css' || (kind === 'module' && /\.css$/i.test(key))) {
+    if (
+      kind === 'css' ||
+      (kind === 'module' && (mediaType === 'text/css' || (!classicScriptTypes.has(mediaType) && /\.css$/i.test(key))))
+    ) {
       scanCss(source, 'stylesheet', url, visitCode);
     } else {
       importedFiles.add(key);
@@ -1569,6 +1696,10 @@ function addReferences(
         // inside its URL are legal; trailing commas delimit descriptorless URLs.
         for (const match of value.matchAll(/(?:^|(?<=,))\s*([^,\s]\S*)/g)) addUrl(match[1].replace(/,+$/, ''));
       } else {
+        if (name.startsWith('data-')) {
+          addPossibleAsset(refs, value, base, site, deployedKeys);
+          if (base !== finalBase) addPossibleAsset(refs, value, finalBase, site, deployedKeys);
+        }
         scan(value, addUrl);
       }
     }
