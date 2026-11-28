@@ -912,6 +912,75 @@ function scriptCache(origin, scriptStyles) {
           names.includes(checker.getApparentType(part).symbol?.name),
         );
       }
+      // A bound setter can fix the property or its value before the eventual call.
+      // Follow lexical aliases; stop if the callable escapes to an unknown consumer.
+      function checkSetterUse(node, bound = []) {
+        const ref = enclosingArgument(node);
+        const use = ref.parent;
+        if (ts.isVariableDeclaration(use) && use.initializer === ref && constantInitializer(use)) {
+          checkSetterBinding(use, bound);
+          return;
+        }
+        if (ts.isTypeOfExpression(use) || ts.isExpressionStatement(use)) return;
+        let args;
+        if (ts.isCallExpression(use) && use.expression === ref) {
+          args = [...bound, ...use.arguments];
+        } else if (use.expression === ref) {
+          const adapter = resolvedMember(use);
+          const member = enclosingArgument(use);
+          const call = member.parent;
+          if (ts.isCallExpression(call) && call.expression === member) {
+            if (adapter === 'bind') return checkSetterUse(call, [...bound, ...call.arguments.slice(1)]);
+            if (adapter === 'call') args = [...bound, ...call.arguments.slice(1)];
+            if (adapter === 'apply' && call.arguments[1] && ts.isArrayLiteralExpression(call.arguments[1]))
+              args = [...bound, ...call.arguments[1].elements];
+          }
+        }
+        if (!args || args.some(ts.isSpreadElement)) throw new Error('Cannot verify an indirect CSSOM setter');
+        if (args.length >= 2) {
+          const property = address(args[0], origin);
+          addStyleValue(property.fixed && property.text, args[1]);
+        }
+      }
+      function checkSetterBinding(binding, bound) {
+        if (!ts.isIdentifier(binding.name)) throw new Error('Cannot verify an indirect CSSOM setter');
+        everyUse(binding, alias => {
+          checkSetterUse(alias, bound);
+          return true;
+        });
+      }
+      const domLoads = [];
+      function createdTag(node, seen = new Set()) {
+        if (seen.has(node)) return;
+        seen.add(node);
+        if (ts.isParenthesizedExpression(node)) return createdTag(node.expression, seen);
+        if (ts.isIdentifier(node)) {
+          const declaration = bindingOf(node);
+          if (declaration && ts.isVariableDeclaration(declaration) && declaration.initializer)
+            return createdTag(declaration.initializer, seen);
+        }
+        if (ts.isCallExpression(node)) {
+          const method = resolvedMember(node.expression);
+          const tag =
+            method === 'createElement' ? node.arguments[0] : method === 'createElementNS' && node.arguments[1];
+          if (tag) {
+            const value = address(tag, origin);
+            if (value.fixed) return value.text.toLowerCase();
+          }
+        }
+      }
+      function recordDomLoad(receiver, name, target) {
+        if (!['src', 'href'].includes(name)) return;
+        const tag = createdTag(receiver);
+        if (
+          (name === 'src' && hasDomType(receiver, ['HTMLScriptElement'])) ||
+          (name === 'href' && hasDomType(receiver, ['SVGScriptElement'])) ||
+          tag === 'script'
+        )
+          domLoads.push({ target, kind: 'js' });
+        else if (name === 'href' && (tag === 'link' || hasDomType(receiver, ['HTMLLinkElement'])))
+          domLoads.push({ target, kind: 'link' });
+      }
       // DOM insertion methods concatenate their text arguments. A Text node contributes
       // the string passed to createTextNode(), including when held in a lexical const.
       function insertedText(node, seen = new Set()) {
@@ -940,6 +1009,41 @@ function scriptCache(origin, scriptStyles) {
       function collectDeclarations(node) {
         const call = ts.isCallExpression(node);
         let method = call && resolvedMember(node.expression);
+        if (
+          ts.isBindingElement(node) &&
+          ts.isObjectBindingPattern(node.parent) &&
+          (node.propertyName ?? node.name).text === 'setProperty'
+        )
+          checkSetterBinding(node);
+
+        if (
+          (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+          resolvedMember(node) === 'setProperty'
+        )
+          checkSetterUse(node);
+        if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left))
+        )
+          recordDomLoad(node.left.expression, resolvedMember(node.left), node.right);
+        if ((method === 'setAttribute' || method === 'setAttributeNS') && node.arguments.length >= 2) {
+          const index = method === 'setAttributeNS' ? 1 : 0;
+          const name = address(node.arguments[index], origin);
+          if (name.fixed && node.arguments[index + 1])
+            recordDomLoad(node.expression.expression, name.text.toLowerCase(), node.arguments[index + 1]);
+        }
+        if (method === 'assign' && node.expression.expression.getText() === 'Object' && node.arguments.length > 1) {
+          for (const source of node.arguments.slice(1)) {
+            if (ts.isObjectLiteralExpression(source)) {
+              for (const prop of source.properties) {
+                if (ts.isPropertyAssignment(prop)) recordDomLoad(node.arguments[0], prop.name.text, prop.initializer);
+                else if (ts.isShorthandPropertyAssignment(prop))
+                  recordDomLoad(node.arguments[0], prop.name.text, prop.name);
+              }
+            }
+          }
+        }
         if (call && method === undefined && ts.isElementAccessExpression(node.expression)) {
           const type = getChecker().getTypeAtLocation(node.expression.argumentExpression);
           const possibleTypes = type.isUnion() ? type.types : [type];
@@ -1006,9 +1110,6 @@ function scriptCache(origin, scriptStyles) {
           const rule = address(node.arguments[0], origin);
           if (!rule.fixed) throw new Error('Cannot verify a computed CSSOM rule');
           scriptStyles.stylesheet.add(rule.text);
-        } else if (method === 'setProperty' && node.arguments.length >= 2) {
-          const property = address(node.arguments[0], origin);
-          addStyleValue(property.fixed && property.text, node.arguments[1]);
         } else if (
           method === 'setAttribute' &&
           node.arguments.length >= 2 &&
@@ -1066,6 +1167,7 @@ function scriptCache(origin, scriptStyles) {
       scripts.set(source, {
         tree,
         origin,
+        domLoads,
         address,
         onlyUsedInComposition,
         onlyUsedAsUrlBase,
@@ -1099,15 +1201,22 @@ function codeGraph(
   scriptFor,
   scanCss,
   queueMarkup,
+  mediaTypes,
 ) {
   const seen = new Set();
   let importMap = {};
   const entries = [];
   let parsingBase = documentBase;
-  function inspectWorkerCalls(source, scriptUrl, workerBase) {
+  function inspectScript(source, scriptUrl, workerBase) {
     const bases = workerBase ? [workerBase] : [...new Set([parsingBase, documentBase])];
     const script = scriptFor(source);
     const registrations = script.registrations();
+    for (const { target, kind } of script.domLoads) {
+      for (const base of bases) {
+        const url = workerAddress(target, base, scriptUrl, site, node => script.address(node, script.origin));
+        if (url) visitCode(url, kind);
+      }
+    }
     addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, queueMarkup, node => {
       const registration = registrations.get(node);
       const call = ts.isCallExpression(node) || ts.isNewExpression(node);
@@ -1150,6 +1259,12 @@ function codeGraph(
     if (seen.has(identity)) return;
     seen.add(identity);
     const source = readVerifiedText(key);
+    if (kind === 'link') {
+      const mediaType = mediaTypes.get(key);
+      if (mediaType === 'text/css') kind = 'css';
+      else if (classicScriptTypes.has(mediaType)) kind = 'js';
+      else throw new Error('Cannot verify a dynamic link with media type ' + mediaType + ': ' + key);
+    }
     if (kind === 'css' || (kind === 'module' && /\.css$/i.test(key))) {
       scanCss(source, 'stylesheet', url, visitCode);
     } else {
@@ -1157,7 +1272,7 @@ function codeGraph(
       addModuleReferences(source, url, workerBase ? {} : importMap, (target, type) =>
         visitCode(target, type, workerBase),
       );
-      inspectWorkerCalls(source, url, workerBase);
+      inspectScript(source, url, workerBase);
     }
   }
   function runEntries() {
@@ -1166,7 +1281,7 @@ function codeGraph(
       if (entry.url) visitCode(entry.url, entry.kind);
       else {
         addModuleReferences(entry.source, parsingBase, importMap, visitCode);
-        inspectWorkerCalls(entry.source, parsingBase);
+        inspectScript(entry.source, parsingBase);
       }
     }
   }
@@ -1211,6 +1326,7 @@ function addReferences(
     checkManifest,
     scanCss,
     queueMarkup,
+    mediaTypes,
   },
   fragment = false,
   partial = false,
@@ -1245,6 +1361,7 @@ function addReferences(
     source => scriptFor(source, pageUrl.origin),
     scanCss,
     queueMarkup,
+    mediaTypes,
   );
   if (!['https:', 'http:'].includes(finalBase.protocol)) throw new Error('Cannot verify document base in ' + route);
   const baseOffset = baseTag?.sourceCodeLocation?.startOffset ?? Infinity;
@@ -1265,9 +1382,9 @@ function addReferences(
       }
     }
   }
-  function visit(node) {
-    // Parser-triggered loads use the base available at their position in the input.
-    const base = node.sourceCodeLocation?.startOffset >= baseOffset ? finalBase : pageUrl;
+  function visit(node, templateBase) {
+    // A cloned template starts loading in the destination document, possibly after a later <base>.
+    const base = templateBase ?? (node.sourceCodeLocation?.startOffset >= baseOffset ? finalBase : pageUrl);
     const addUrl = value => {
       if (partial && value.includes(MARKUP_SLOT)) {
         const prefix = value.split(MARKUP_SLOT, 1)[0];
@@ -1303,6 +1420,29 @@ function addReferences(
     }
     const html = node.namespaceURI === 'http://www.w3.org/1999/xhtml';
     const svg = node.namespaceURI === 'http://www.w3.org/2000/svg';
+    if (templateBase && html && node.tagName === 'base' && Object.hasOwn(attrs, 'href'))
+      throw new Error('Cannot verify a base URL inserted from a template');
+    if (svg && ['set', 'animate'].includes(node.tagName)) {
+      const name = (attrs.attributeName || '').toLowerCase();
+      const values = [attrs.from, attrs.to, attrs.by, ...(attrs.values || '').split(';')].filter(Boolean);
+      for (const value of values) {
+        if (name === 'href' || name.endsWith(':href')) {
+          if (attrs.href || attrs['xlink:href'] || !['image', 'feImage', 'use'].includes(node.parentNode?.tagName))
+            throw new Error('Cannot verify animated SVG href target in ' + route);
+          for (const targetBase of new Set([base, finalBase])) {
+            const scheme = URL.parse(value, targetBase)?.protocol;
+            if (scheme !== 'http:' && scheme !== 'https:')
+              throw new Error('Cannot verify animated SVG URL in ' + route);
+            addAssetUrl(refs, value, targetBase, site);
+          }
+        } else if (name === 'style' || css.lexer.getProperty(name)) {
+          for (const targetBase of new Set([base, finalBase]))
+            scanCss(value, name === 'style' ? 'declarationList' : 'value', targetBase, graph.visitCode);
+        } else if (name === 'xml:base' || name === 'src' || name.startsWith('on')) {
+          throw new Error('Cannot verify animated SVG attribute ' + name);
+        }
+      }
+    }
     const rel = (attrs.rel || '').toLowerCase().split(/\s+/);
     if (node.tagName === 'script') {
       if (fragment) throw new Error('Cannot verify a script in generated HTML');
@@ -1379,8 +1519,11 @@ function addReferences(
         else scan(node.value, addUrl);
       } else scan(node.value, addUrl);
     }
-    for (const child of node.childNodes ?? []) visit(child);
-    if (node.content) visit(node.content);
+    for (const child of node.childNodes ?? []) visit(child, templateBase);
+    if (node.content) {
+      visit(node.content, base);
+      if (base !== finalBase) visit(node.content, finalBase);
+    }
   }
   visit(document);
   graph.runEntries();
@@ -1549,6 +1692,7 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     checkNavigation,
     checkManifest,
     scanCss,
+    mediaTypes,
   };
   let lastHtml = 0;
   for (const object of htmlObjects) {
@@ -1588,6 +1732,7 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     scriptFor,
     scanCss,
     queueMarkup,
+    mediaTypes,
   );
   const pageUrls = [...documentBases.keys()];
   const origins = site === PRODUCTION ? [siteOrigin, storageDocumentUrl('', site).origin] : [siteOrigin];

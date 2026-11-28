@@ -300,7 +300,10 @@ released.
    URL. Linked and preloaded site scripts and stylesheets, including their local
    module and CSS imports, must exist in the build and match their bytes in storage, even when
    their names are outside `_astro/`. An external script in inline SVG receives the same
-   check. Its `href` takes precedence over the legacy `xlink:href`.
+   check. Its `href` takes precedence over the legacy `xlink:href`. When a script
+   sets the URL of a DOM script or stylesheet link, the referenced local code
+   and its imports are checked against storage. A dynamic link with an
+   unverified media type stops planning and reports the key.
    For `<link rel="manifest">`, the planner compares the deployed web manifest with the build
    and resolves image sources, including shortcut icons, relative to the manifest URL.
    An external or unreadable manifest stops the plan before any candidates are reported.
@@ -308,7 +311,9 @@ released.
    scoped and package-prefix imports against the base URL in effect when the map
    is parsed. A relative script or stylesheet placed before a later `<base>`
    loads relative to the page URL. The check also covers the later base for
-   navigation from form submit buttons and inline event handlers.
+   navigation from form submit buttons and inline event handlers. Template
+   contents are checked against both the base at declaration and the base
+   in effect when the clone is inserted. A base inside a template stops planning.
    The planner checks the object URL and the page’s directory URL. On staging it also
    checks the slashless route served by the gateway. A missing page can return
    `404.html` at any URL. Use root-relative or absolute resource URLs there, or
@@ -332,6 +337,9 @@ released.
    In inline SVG, CSS presentation
    attributes such as `fill`, `stroke` and `filter` resolve resource URLs against
    the document base. A fragment such as `url(#brand)` refers to the document itself.
+   For inline SVG animations, the planner resolves the image URLs in
+   `from`, `to`, `by` and `values` and checks paint-server URLs in CSS values.
+   An animated `href` with an unknown target element stops planning.
    CSS and JavaScript imports that load executable content via `data:` stop the plan,
    including imports in linked stylesheets and modules.
    Production HTTP links to the site on its default port follow the CDN redirect to HTTPS.
@@ -349,7 +357,9 @@ released.
    constants in the same script, using their lexical scope. Static CSS values
    written by `style.setProperty()`, inline style assignments and
    `setAttribute("style", …)` are checked against document and stylesheet URLs,
-   including values that flow through a CSS custom property. Direct `element.style`
+   including values that flow through a CSS custom property. A bound
+   `setProperty` setter is checked at its calls, including arguments fixed
+   by `bind()`. If the setter is passed to an unknown caller, the plan stops. Direct `element.style`
    assignments, declarations appended through `cssText +=` and rules added with
    `insertRule()` receive the same resource check. The same applies to
    `CSSStyleSheet.replaceSync()`, `replace()` and stylesheet text assigned to a
