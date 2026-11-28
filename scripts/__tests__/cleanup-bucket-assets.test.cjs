@@ -205,7 +205,9 @@ test('navigating to a same-site SVG stops before its dependent image can become 
   const requested = [];
   box.client.contentType = key => {
     requested.push(key);
-    return 'image/svg+xml; charset=UTF-8';
+    return key === 'poster' || key === 'images/poster.svg'
+      ? 'image/svg+xml; charset=UTF-8'
+      : 'application/octet-stream';
   };
   const index = path.join(dist, 'index.html');
   for (const tag of [
@@ -222,7 +224,37 @@ test('navigating to a same-site SVG stops before its dependent image can become 
   assert.deepEqual(box.reports, []);
   assert.deepEqual(box.removed, []);
   fs.writeFileSync(index, html + '<img src="/images/poster.svg"><a href="https://outside.invalid/poster.svg">View</a>');
-  assert.deepEqual(box.run(true), [used]);
+  for (const execute of [false, true]) assert.throws(() => box.run(execute), /missing referenced asset/);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), []);
+});
+
+test('an unlinked standalone SVG protects resources reached from its direct object URL', t => {
+  const used = object('_astro/nested/old.png');
+  const unused = object('_astro/unrelated.png');
+  for (const [key, type] of [
+    ['images/archive.svg', 'image/svg+xml'],
+    ['archive', 'application/xml'],
+  ]) {
+    const box = fixture(t, [used, unused, object(key)]);
+    const original = box.client.readAsset;
+    const href = '../_astro/nested/old.png';
+    const drawing = body => '<svg xmlns="http://www.w3.org/2000/svg">' + body + '</svg>';
+    let source = drawing('<image href="' + href + '"/>');
+    box.client.contentType = k => (k === key ? type : 'application/octet-stream');
+    box.client.readAsset = k => (k === key ? Buffer.from(source) : original(k));
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), /missing referenced asset _astro\/nested\/old.png/);
+    assert.deepEqual(box.reports, []);
+    fs.mkdirSync(path.join(box.root, 'dist/_astro/nested'));
+    fs.writeFileSync(path.join(box.root, 'dist', used.Key), '');
+    assert.deepEqual(box.run(true), [unused]);
+    source = drawing('<script>load()</script>');
+    for (const execute of [false, true]) assert.throws(() => box.run(execute), /Cannot verify.*document/);
+    source = drawing('<path d="M0 0L1 1" fill="#fff"/>');
+    assert.deepEqual(box.run(), [unused]);
+    assert.deepEqual(box.removed, []);
+  }
 });
 
 test('SVG presentation attributes resolve paint, filter and marker URLs against the document base', t => {
@@ -515,6 +547,109 @@ test('appending to cssText checks the appended declarations before planning', t 
   fs.writeFileSync(path.join(dist, used.Key), '');
   page('const extra="background:url(/_astro/old.png)"; document.body.style.cssText += extra');
   assert.deepEqual(box.run(true), [unused]);
+});
+
+test('HTML inserted by scripts resolves resource attributes against the document base', t => {
+  const used = object('_astro/old.png');
+  const unused = object('_astro/unrelated.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = path.join(dist, 'index.html');
+  fs.writeFileSync(path.join(dist, '404.html'), '<link href="/_astro/live.css">');
+  for (const source of [
+    `document.body.innerHTML = '<img src="/_astro/old.png">'`,
+    `const key="src"; const html='<img '+key+'="old&#46;png">'; document.body.insertAdjacentHTML("beforeend",html)`,
+    `document.body.innerHTML = '<img alt="' + title + '" src="old.png">'`,
+    `document.body.innerHTML = '<img src="old.png" alt="' + title + '">'`,
+    `document.body.innerHTML = dark ? '<img srcset="old.png 2x">' : "<b>ok</b>"`,
+  ]) {
+    fs.writeFileSync(page, '<base href="/_astro/">' + html);
+    fs.writeFileSync(path.join(dist, '_astro/app.js'), source);
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+  fs.writeFileSync(
+    path.join(dist, '_astro/app.js'),
+    `document.body.innerHTML='<img src="https://outside.invalid/_astro/unrelated.png">' `,
+  );
+  assert.deepEqual(box.run(), [unused]);
+  assert.deepEqual(box.removed, []);
+});
+
+test('an unresolved filename in a generated HTML asset URL stops both plans', t => {
+  const used = object('_astro/old.png');
+  const box = fixture(t, [used]);
+  fs.writeFileSync(
+    path.join(box.root, 'dist/index.html'),
+    html + '<script>document.body.innerHTML = `<img src="/_astro/\${which}">`</script>',
+  );
+  for (const execute of [false, true]) assert.throws(() => box.run(execute), /computed asset URL/);
+  assert.deepEqual(box.reports, []);
+  const page = path.join(box.root, 'dist/index.html');
+  fs.writeFileSync(
+    page,
+    html + '<script>document.body.innerHTML = `<img src="/_astro/old.png?v=\${version}">`</script>',
+  );
+  assert.throws(() => box.run(true), /missing referenced asset _astro\/old.png/);
+  fs.writeFileSync(
+    page,
+    html + '<script>document.body.innerHTML = `<img src="https://outside.invalid/_astro/\${name}">`</script>',
+  );
+  assert.deepEqual(box.run(true), [used]);
+  assert.deepEqual(box.removed, []);
+});
+
+test('constructed and DOM stylesheets retain images loaded from their CSS text', t => {
+  const used = object('_astro/old.png');
+  const unused = object('_astro/unrelated.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = source =>
+    fs.writeFileSync(
+      path.join(dist, 'index.html'),
+      '<base href="/_astro/">' + html + '<script>' + source + '</script>',
+    );
+  for (const source of [
+    'const sheet=new CSSStyleSheet(); sheet.replaceSync(css); document.adoptedStyleSheets=[sheet]',
+    'const sheet=new CSSStyleSheet(); sheet.replace(css).then(() => document.adoptedStyleSheets=[sheet])',
+    'const el=document.createElement("style"); el.textContent=css; document.head.append(el)',
+  ]) {
+    page('const css="body{background:url(old.png)}";' + source);
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+  page('const el=document.createElement("style"); el.textContent=window.rules; document.head.append(el)');
+  assert.throws(() => box.run(), /computed CSS/);
+  page('const value="ordinary".replace("a", "o").replace(window.pattern); document.title=value');
+  assert.deepEqual(box.run(true), [unused]);
+  assert.deepEqual(box.removed, []);
+});
+
+test('CSSOM looks up computed member names in their lexical scope', t => {
+  const used = object('_astro/old.png');
+  const unrelated = object('_astro/unrelated.png');
+  const box = fixture(t, [used, unrelated]);
+  const dist = path.join(box.root, 'dist');
+  const page = source => fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + source + '</script>');
+  for (const source of [
+    'const key="css"+"Text"; document.body.style[key] += ";background:url(/_astro/old.png)"',
+    'const method="insertRule"; document.styleSheets[0][method]("body{background:url(/_astro/old.png)}")',
+    'const key="unused"; {const key="setProperty"; document.body.style[key]("background", "url(/_astro/old.png)")}',
+  ]) {
+    page(source);
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unrelated]);
+  assert.deepEqual(box.removed, []);
 });
 
 test('unresolved CSSOM choices check resources in named constant branches', t => {
@@ -2004,6 +2139,26 @@ test('the dispatch stops before reporting candidates or deleting when a directly
     assert.ok(!result.stdout.includes('Candidates:'));
     assert.equal(fs.existsSync(summary), false);
     assert.equal(fs.existsSync(path.join(root, 'removed')), false);
+  }
+});
+
+test('the workflow shell refuses a fragment-referenced candidate before its deletion loop', t => {
+  const { root, dispatch, shell, summary } = dispatchFixture(t);
+  fs.appendFileSync(
+    path.join(root, 'dist/index.html'),
+    `<script>document.body.innerHTML='<img src="/_astro/stale.js">'</script>`,
+  );
+  for (const execute of ['false', 'true']) {
+    const result = spawnSync('bash', shell, {
+      cwd: root,
+      env: { ...dispatch, CLEANUP_EXECUTE: execute },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /missing referenced asset _astro\/stale.js/);
+    assert.equal(fs.existsSync(summary), false);
+    assert.equal(fs.existsSync(path.join(root, 'removed')), false);
+    assert.ok(!fs.readFileSync(path.join(root, 'calls'), 'utf8').includes('delete-object'));
   }
 });
 

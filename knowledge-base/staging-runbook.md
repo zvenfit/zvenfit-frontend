@@ -316,7 +316,12 @@ released.
    `meta refresh` directive with content stops planning and reports the page.
    A link or form that opens a local SVG also stops the plan. The planner checks the
    media type of other linked bucket objects, including extensionless documents.
-   Passive SVG images in `<img>` remain supported. In inline SVG, CSS presentation
+   The planner reads standalone SVG and other XML media types from the bucket,
+   including unlinked and extensionless keys. It resolves references in static SVG
+   drawings against each object's URL. An unsupported XML vocabulary, an active SVG
+   element, an XML stylesheet instruction, or unreadable XML stops the plan and
+   identifies the object. The generated sitemap and the site's two logos are supported.
+   In inline SVG, CSS presentation
    attributes such as `fill`, `stroke` and `filter` resolve resource URLs against
    the document base. A fragment such as `url(#brand)` refers to the document itself.
    CSS and JavaScript imports that load executable content via `data:` stop the plan,
@@ -324,6 +329,11 @@ released.
    Production HTTP links to the site on its default port follow the CDN redirect to HTTPS.
    The planner also reads literal site asset URLs in inline and emitted
    JavaScript, including inline classic scripts with legacy JavaScript MIME types.
+   It parses markup strings in those scripts as HTML fragments, including attributes
+   assembled from constants or surrounded by runtime text. Image URLs and srcsets
+   receive the document's base URL. An unresolved filename under an explicit
+   `_astro/` path stops planning. HTML or URLs supplied entirely by an external
+   service at runtime are outside the verified build.
    A filename passed to `new URL()` through a named constant resolves against its
    explicit base, including a statically resolved URL object. An unknown explicit base
    stops planning for a relative filename. For concatenations and template literals it follows named string
@@ -332,7 +342,10 @@ released.
    `setAttribute("style", …)` are checked against document and stylesheet URLs,
    including values that flow through a CSS custom property. Direct `element.style`
    assignments, declarations appended through `cssText +=` and rules added with
-   `insertRule()` receive the same resource check.
+   `insertRule()` receive the same resource check. The same applies to
+   `CSSStyleSheet.replaceSync()`, `replace()` and stylesheet text assigned to a
+   `<style>` element. Computed CSSOM member names are resolved from lexical string
+   constants. A constructed stylesheet with an unverified base stops planning.
    A computed whole style or inserted rule that cannot be resolved stops planning. For assignments such as
    `style.backgroundImage`, the planner checks the CSS value even when the receiver
    has an unknown type or a plain-object fallback. It excludes a local empty data

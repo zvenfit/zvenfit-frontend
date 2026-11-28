@@ -7,7 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { parse } = require('parse5');
+const { parse, parseFragment } = require('parse5');
+const { checkXmlDocument } = require('./lib/cleanup-xml.cjs');
 const importMaps = require('@import-maps/resolve');
 const css = require('css-tree');
 const ts = require('typescript');
@@ -19,6 +20,8 @@ const { configDigest, deployedInputs } = require('./lib/deployed-site-config.cjs
 const { routeToUrl } = require('./check-routes.cjs');
 const { gatewayPaths } = require('./generate-staging-gateway-spec.cjs');
 
+// A noncharacter marks runtime interpolations while the HTML parser reads complete static attributes.
+const MARKUP_SLOT = '\uFDD0';
 const DAY = 86_400_000;
 // Leave space within GitHub's 1 MiB step limit for the execute progress line.
 const PLAN_SUMMARY_BYTES = 1024 * 1024 - 1024;
@@ -341,7 +344,7 @@ function addModuleReferences(source, base, importMap, visitCode) {
 }
 
 // A classic script can load a site asset through Image, fetch, a worker, etc.
-function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, inspectNode) {
+function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, queueMarkup, inspectNode) {
   const errorBase = [...bases].find(base => base instanceof ErrorPageUrl);
   const assetBases = [...bases].filter(base => assetKey('.', base, site));
   const origin = new URL(site.siteUrl).origin;
@@ -363,6 +366,17 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, i
     if (dynamic || addition || ts.isStringLiteralLike(node) || urlArgs?.[0] === argument) {
       if (urlArgs?.[1] === argument) return; // A base URL need not itself identify a file.
       const { text: value, fixed } = script.address(node, origin);
+      const markup = fixed ? value : dynamic || addition ? script.markupPattern(node) : '';
+      if (/<[a-z][\w:-]*(?:\s[^<>]*)?\/?>/i.test(markup) && !urlArgs) {
+        for (const base of bases) {
+          queueMarkup(markup, base, !fixed);
+          // A key may itself contain markup-like characters.
+          const key = assetKey(value, base, site);
+          if (fixed && deployedKeys.has(key)) refs.add(key);
+        }
+        if (!fixed) ts.forEachChild(node, visit);
+        return;
+      }
       // Module specifiers resolve against the module URL and are handled by addModuleReferences.
       if (
         parent.moduleSpecifier === argument ||
@@ -572,10 +586,13 @@ function scriptChecker(sourceFile) {
   return ts.createProgram([sourceFile.fileName], options, host).getTypeChecker();
 }
 
-function memberName(node) {
+function memberName(node, resolve) {
   if (ts.isPropertyAccessExpression(node)) return node.name.text;
-  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
-    return node.argumentExpression.text;
+  if (ts.isElementAccessExpression(node)) {
+    if (ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+    const name = resolve?.(node.argumentExpression);
+    if (name?.fixed) return name.text;
+  }
 }
 
 function urlConstructorArguments(node) {
@@ -671,6 +688,27 @@ function scriptCache(origin, scriptStyles) {
       const bindingOf = node => getChecker().getSymbolAtLocation(node)?.valueDeclaration;
       const urlBaseBindings = new Map();
       const address = scriptAddressResolver(bindingOf, onlyUsedAsUrlBase);
+      const patterns = new Map();
+      function markupPattern(node) {
+        if (!patterns.has(node)) {
+          patterns.set(node, MARKUP_SLOT); // also bounds cyclic const initializers
+          const value = address(node, origin);
+          let text = MARKUP_SLOT;
+          if (value.fixed) text = value.text;
+          else if (ts.isIdentifier(node)) {
+            const init = constantInitializer(bindingOf(node));
+            if (init) text = markupPattern(init);
+          } else if (ts.isParenthesizedExpression(node)) text = markupPattern(node.expression);
+          else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken)
+            text = markupPattern(node.left) + markupPattern(node.right);
+          else if (ts.isTemplateExpression(node))
+            text =
+              node.head.text +
+              node.templateSpans.map(span => markupPattern(span.expression) + span.literal.text).join('');
+          patterns.set(node, text);
+        }
+        return patterns.get(node);
+      }
       function everyUse(declaration, accepts) {
         let used = false;
         let valid = true;
@@ -766,21 +804,48 @@ function scriptCache(origin, scriptStyles) {
           inspect(valueNode);
         }
       }
+      const resolvedMember = node => memberName(node, key => address(key, origin));
+      function hasDomType(node, names) {
+        const checker = getChecker();
+        const type = checker.getTypeAtLocation(node);
+        return (type.isUnion() ? type.types : [type]).some(part =>
+          names.includes(checker.getApparentType(part).symbol?.name),
+        );
+      }
       function collectDeclarations(node) {
-        if (ts.isCallExpression(node) && memberName(node.expression) === 'insertRule' && node.arguments.length) {
+        const call = ts.isCallExpression(node);
+        const method = call && resolvedMember(node.expression);
+        if (
+          ts.isNewExpression(node) &&
+          node.arguments?.length &&
+          (node.expression.text === 'CSSStyleSheet' || hasDomType(node, ['CSSStyleSheet']))
+        ) {
+          // A constructed sheet can override the document base for every relative CSS URL.
+          const options = node.arguments[0];
+          if (
+            !ts.isObjectLiteralExpression(options) ||
+            options.properties.some(
+              prop => !ts.isPropertyAssignment(prop) || !['disabled', 'media'].includes(prop.name.text),
+            )
+          )
+            throw new Error('Cannot verify constructed stylesheet base');
+        }
+        if (
+          node.arguments?.length &&
+          (method === 'insertRule' ||
+            method === 'replaceSync' ||
+            (method === 'replace' &&
+              (hasDomType(node.expression.expression, ['CSSStyleSheet']) ||
+                (node.arguments.length === 1 && !hasDomType(node.expression.expression, ['String'])))))
+        ) {
           const rule = address(node.arguments[0], origin);
           if (!rule.fixed) throw new Error('Cannot verify a computed CSSOM rule');
           scriptStyles.stylesheet.add(rule.text);
-        } else if (
-          ts.isCallExpression(node) &&
-          memberName(node.expression) === 'setProperty' &&
-          node.arguments.length >= 2
-        ) {
+        } else if (method === 'setProperty' && node.arguments.length >= 2) {
           const property = address(node.arguments[0], origin);
           addStyleValue(property.fixed && property.text, node.arguments[1]);
         } else if (
-          ts.isCallExpression(node) &&
-          memberName(node.expression) === 'setAttribute' &&
+          method === 'setAttribute' &&
           node.arguments.length >= 2 &&
           address(node.arguments[0], origin).text.toLowerCase() === 'style'
         ) {
@@ -788,16 +853,28 @@ function scriptCache(origin, scriptStyles) {
         } else if (
           ts.isBinaryExpression(node) &&
           (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left)) &&
-          (node.operatorToken.kind === ts.SyntaxKind.EqualsToken ||
-            (node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken && memberName(node.left) === 'cssText'))
+          [ts.SyntaxKind.EqualsToken, ts.SyntaxKind.PlusEqualsToken].includes(node.operatorToken.kind)
         ) {
-          const member = memberName(node.left);
+          const member = resolvedMember(node.left);
           const property =
             member === 'cssText' ? member : member?.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
           const receiver = node.left.expression;
           // A write to a CSS property can target a style object regardless of its inferred type.
-          if (
-            (member === 'style' || node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) &&
+          if (member === 'textContent' || member === 'innerText' || member === 'innerHTML') {
+            const value = address(node.right, origin);
+            if (
+              hasDomType(receiver, ['HTMLStyleElement', 'SVGStyleElement']) ||
+              (member !== 'innerHTML' &&
+                value.fixed &&
+                /[{@]/.test(value.text) &&
+                hasCssResourceToken(value.text, true))
+            ) {
+              if (!value.fixed) throw new Error('Cannot verify computed CSS stylesheet text');
+              scriptStyles.stylesheet.add(value.text);
+            }
+          } else if (
+            (member === 'style' ||
+              (member === 'cssText' && node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken)) &&
             !isLocalDataObject(receiver)
           ) {
             // A direct .style write forwards to cssText. Appending to serialized cssText adds declarations.
@@ -805,7 +882,7 @@ function scriptCache(origin, scriptStyles) {
             if (!value.fixed) throw new Error('Cannot verify a computed CSSOM style');
             scriptStyles.declarationList.add(value.text);
           } else if (
-            memberName(receiver) === 'style' ||
+            resolvedMember(receiver) === 'style' ||
             ((!property || property === 'cssText' || css.lexer.getProperty(property)) && !isLocalDataObject(receiver))
           )
             addStyleValue(property, node.right);
@@ -836,6 +913,7 @@ function scriptCache(origin, scriptStyles) {
         address,
         onlyUsedInComposition,
         onlyUsedAsUrlBase,
+        markupPattern,
         registrations() {
           if (targets) return targets;
           targets = new Map();
@@ -855,7 +933,17 @@ function scriptCache(origin, scriptStyles) {
 
 // Each document has its own import map. Follow its modules and CSS imports with
 // their actual URLs, including when the same script runs under different maps.
-function codeGraph(refs, site, readVerifiedText, importedFiles, documentBase, deployedKeys, scriptFor, scanCss) {
+function codeGraph(
+  refs,
+  site,
+  readVerifiedText,
+  importedFiles,
+  documentBase,
+  deployedKeys,
+  scriptFor,
+  scanCss,
+  queueMarkup,
+) {
   const seen = new Set();
   let importMap = {};
   const entries = [];
@@ -864,7 +952,7 @@ function codeGraph(refs, site, readVerifiedText, importedFiles, documentBase, de
     const bases = workerBase ? [workerBase] : [...new Set([parsingBase, documentBase])];
     const script = scriptFor(source);
     const registrations = script.registrations();
-    addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, node => {
+    addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, queueMarkup, node => {
       const registration = registrations.get(node);
       const call = ts.isCallExpression(node) || ts.isNewExpression(node);
       const api = call && (memberName(node.expression) ?? node.expression.text);
@@ -957,7 +1045,19 @@ function addReferences(
   refs,
   document,
   pageUrl,
-  { site, deployedKeys, readVerifiedText, importedFiles, scriptFor, checkNavigation, checkManifest, scanCss },
+  {
+    site,
+    deployedKeys,
+    readVerifiedText,
+    importedFiles,
+    scriptFor,
+    checkNavigation,
+    checkManifest,
+    scanCss,
+    queueMarkup,
+  },
+  fragment = false,
+  partial = false,
 ) {
   const route = pageUrl.pathname.slice(1) || '/';
   function firstBase(node) {
@@ -974,11 +1074,22 @@ function addReferences(
     }
   }
   const baseTag = firstBase(document);
+  if (fragment && baseTag) throw new Error('Cannot verify a base URL inserted by JavaScript');
   const href = baseTag?.attrs.find(attr => attr.name === 'href')?.value;
   if (pageUrl instanceof ErrorPageUrl && href) pageUrl.requireFixedPath(href);
   const sameDocument = pageUrl instanceof ErrorPageUrl && pageUrl.referenceKind(href ?? '') === 'same-document';
   const finalBase = href && !sameDocument && URL.canParse(href, pageUrl) ? new URL(href, pageUrl) : pageUrl;
-  const graph = codeGraph(refs, site, readVerifiedText, importedFiles, finalBase, deployedKeys, scriptFor, scanCss);
+  const graph = codeGraph(
+    refs,
+    site,
+    readVerifiedText,
+    importedFiles,
+    finalBase,
+    deployedKeys,
+    scriptFor,
+    scanCss,
+    queueMarkup,
+  );
   if (!['https:', 'http:'].includes(finalBase.protocol)) throw new Error('Cannot verify document base in ' + route);
   const baseOffset = baseTag?.sourceCodeLocation?.startOffset ?? Infinity;
   // URL attributes can contain spaces, parentheses, commas and HTML entities.
@@ -1001,7 +1112,19 @@ function addReferences(
   function visit(node) {
     // Parser-triggered loads use the base available at their position in the input.
     const base = node.sourceCodeLocation?.startOffset >= baseOffset ? finalBase : pageUrl;
-    const addUrl = value => addAssetUrl(refs, value, base, site);
+    const addUrl = value => {
+      if (partial && value.includes(MARKUP_SLOT)) {
+        const prefix = value.split(MARKUP_SLOT, 1)[0];
+        if (/[?#]/.test(prefix)) return addAssetUrl(refs, prefix, base, site);
+        if (
+          !externalOrigin(prefix, base, site) &&
+          (assetKey(prefix, base, site) || /(?:_|%5f)astro(?:\/|%2f)/i.test(value))
+        )
+          throw new Error('Cannot verify a computed asset URL in generated HTML');
+        return;
+      }
+      addAssetUrl(refs, value, base, site);
+    };
     const attributes = node.attrs ?? [];
     const attrs = Object.fromEntries(
       attributes.map(({ prefix, name, value }) => [prefix ? prefix + ':' + name : name, value]),
@@ -1026,6 +1149,7 @@ function addReferences(
     const svg = node.namespaceURI === 'http://www.w3.org/2000/svg';
     const rel = (attrs.rel || '').toLowerCase().split(/\s+/);
     if (node.tagName === 'script') {
+      if (fragment) throw new Error('Cannot verify a script in generated HTML');
       const source = svg ? (attrs.href ?? attrs['xlink:href']) : attrs.src;
       if (source) graph.entries.push({ url: new URL(source, base), kind: 'js', base });
     }
@@ -1160,11 +1284,14 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
   // ListObjectsV2 omits Content-Type. A directly opened HTML object needs no inbound link.
   // The release stamps only its lowercase .html pages, so any other HTML document is unverified.
   const mediaTypes = new Map();
+  const xmlDocuments = new Map();
   for (const { Key: key } of objects) {
     if (pages.has(key)) continue;
-    const type = client.contentType(key)?.split(';', 1)[0].trim().toLowerCase();
+    const contentType = client.contentType(key);
+    const type = contentType?.split(';', 1)[0].trim().toLowerCase();
     if (!type || type === 'text/html' || type === 'application/xhtml+xml')
       throw new Error('Cannot verify bucket document outside the release page set: ' + key);
+    if (type.endsWith('/xml') || type.endsWith('+xml')) xmlDocuments.set(key, contentType);
     mediaTypes.set(key, type);
   }
   const builtRefs = new Set();
@@ -1231,7 +1358,19 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     throw new Error('Missing runtime config digest. Deploy the site with release metadata before executing cleanup.');
   }
   const scanCss = styles.scan;
+  const seenMarkup = new Map();
+  const pendingMarkup = [];
+  function queueMarkup(value, base, partial) {
+    const context = JSON.stringify([base.href, partial]);
+    if (!seenMarkup.has(context)) seenMarkup.set(context, new Set());
+    const seen = seenMarkup.get(context);
+    if (!seen.has(value)) {
+      seen.add(value);
+      pendingMarkup.push({ value, base, partial });
+    }
+  }
   const review = {
+    queueMarkup,
     site,
     deployedKeys,
     readVerifiedText,
@@ -1275,6 +1414,7 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     deployedKeys,
     scriptFor,
     scanCss,
+    queueMarkup,
   );
   const pageUrls = [...documentBases.keys()];
   for (const key of files) {
@@ -1284,10 +1424,32 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     if (/\.m?js$/i.test(key)) {
       const source = fs.readFileSync(path.join(dist, key), 'utf8');
       if (!importedFiles.has(key)) addModuleReferences(source, fileUrl, {}, fallback.visitCode);
-      addScriptLiterals(builtRefs, scriptFor(source), pageUrls, fileUrl, site, deployedKeys);
+      // The graph already recorded the actual document bases of loaded scripts.
+      addScriptLiterals(builtRefs, scriptFor(source), pageUrls, fileUrl, site, deployedKeys, (value, href, partial) => {
+        if (!importedFiles.has(key)) queueMarkup(value, documentBases.get(href), partial);
+      });
     } else if (/\.css$/i.test(key)) {
       scanCss(fs.readFileSync(path.join(dist, key), 'utf8'), 'stylesheet', fileUrl, fallback.visitCode);
     }
+  }
+  for (const { value, base, partial } of pendingMarkup) {
+    const fragment = parseFragment(value, { scriptingEnabled: false, sourceCodeLocationInfo: true });
+    addReferences(builtRefs, fragment, base, review, true, partial);
+  }
+  for (const [key, contentType] of xmlDocuments) {
+    const fileUrl = new URL('/' + key.split('/').map(encodeURIComponent).join('/'), site.siteUrl);
+    checkXmlDocument(client.readAsset(key), contentType, key, {
+      reference(value) {
+        if (!['http:', 'https:'].includes(new URL(value, fileUrl).protocol))
+          throw new Error('Cannot verify XML document ' + key + ': embedded URL');
+        addAssetUrl(builtRefs, value, fileUrl, site);
+      },
+      style(value, context) {
+        scanCss(value, context, fileUrl, () => {
+          throw new Error('Cannot verify XML document ' + key + ': CSS import');
+        });
+      },
+    });
   }
   styles.resolve(documentBases);
   for (const key of builtRefs) {
