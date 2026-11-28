@@ -393,6 +393,7 @@ test('lazy responsive images protect each candidate before and after a base chan
     );
   for (const [list, base] of [
     ['_astro/hero.png 1x,  _astro/hero,large.png 2x'],
+    ['/_astro/hero.png, /_astro/hero,large.png 2x'],
     ['hero.png 400w, hero,large.png 800w', '<base href="/_astro/">'],
   ]) {
     page(list, base);
@@ -436,6 +437,55 @@ test('the live program inventory protects files loaded through jQuery and other 
     fs.unlinkSync(path.join(dist, used.Key));
   }
   assert.deepEqual(box.removed, []);
+});
+
+test('explicit JavaScript loaders verify an extensionless response even with a generic media type', t => {
+  const used = object('_astro/loaded.png');
+  const box = fixture(t, [used, object('campaign')]);
+  const dist = path.join(box.root, 'dist');
+  fs.writeFileSync(path.join(dist, 'campaign'), 'new Image().src="/_astro/loaded.png"');
+  for (const load of [
+    'jQuery.getScript("/campaign")',
+    '$.ajax({url:"/campaign",dataType:"script"})',
+    '$.ajax("/campaign",{dataType:"script"})',
+    '$.get("/campaign",()=>{},"script")',
+  ]) {
+    fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + load + '</script>');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+    fs.writeFileSync(path.join(dist, used.Key), '');
+    assert.deepEqual(box.run(true), []);
+    fs.unlinkSync(path.join(dist, used.Key));
+  }
+});
+
+test('production import maps resolve at each public site and bucket document origin', t => {
+  const used = object('_astro/mirror.mjs');
+  const box = fixture(t, [used]);
+  const dist = path.join(box.root, 'dist');
+  for (const base of [
+    'https://www.zvenfit.ru/',
+    'https://zvenfit-frontend.storage.yandexcloud.net/',
+    'http://zvenfit-frontend.website.yandexcloud.net/',
+    'https://website.yandexcloud.net/zvenfit-frontend/',
+  ]) {
+    const url = new URL(used.Key, base).href;
+    const map = { imports: { widget: '/_astro/app.js' }, scopes: { [base]: { widget: url } } };
+    fs.writeFileSync(
+      path.join(dist, 'index.html'),
+      html +
+        '<script type="importmap">' +
+        JSON.stringify(map) +
+        '</script><script type="module">import "widget"</script>',
+    );
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute, 'production'), {
+        message: 'Incomplete dist: missing referenced asset ' + used.Key,
+      });
+    fs.writeFileSync(path.join(dist, used.Key), '');
+    assert.deepEqual(box.run(true, 'production'), []);
+    fs.unlinkSync(path.join(dist, used.Key));
+  }
 });
 
 test('CSS properties in keyframes protect URLs independently of the animation API', t => {

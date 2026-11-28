@@ -142,8 +142,8 @@ function bucketClient(bucket, tempDir) {
 
 // A 404 is served at the missing request URL, which may be anywhere in the site.
 class ErrorPageUrl extends URL {
-  constructor(site, deployedKeys, files) {
-    super('404.html', site.siteUrl);
+  constructor(root, deployedKeys, files) {
+    super('404.html', root);
     this.assetSuffixes = new Map();
     for (const key of deployedKeys) {
       if (!key.startsWith('_astro/') || files.has(key)) continue;
@@ -175,6 +175,24 @@ class ErrorPageUrl extends URL {
 }
 
 const storageHosts = new Set(['storage.yandexcloud.net', 'website.yandexcloud.net']);
+
+// Staging serves documents through its private gateway. Production also exposes
+// the public bucket by object URL and website route, in both storage URL formats.
+function documentRoots(site) {
+  const roots = site.allowedOrigins.map(origin => ({ base: new URL(origin), routes: true }));
+  if (site === PRODUCTION) {
+    for (const host of storageHosts) {
+      const routes = host === 'website.yandexcloud.net';
+      for (const scheme of ['https:', 'http:']) {
+        roots.push(
+          { base: new URL(`${scheme}//${site.s3Bucket}.${host}/`), routes },
+          { base: new URL(`${scheme}//${host}/${site.s3Bucket}/`), routes },
+        );
+      }
+    }
+  }
+  return roots;
+}
 
 function objectPath(key) {
   return '/' + key.split('/').map(encodeURIComponent).join('/');
@@ -766,13 +784,16 @@ function registrationTarget(node, getChecker, address) {
 
 // A shared script can run under many document bases. Parse and type-check its
 // registrations once; resolve the returned argument nodes in each loading context.
-function scriptCache(origin, scriptStyles) {
+function scriptCache(origin, scriptStyles, syntax) {
   const scripts = new Map();
   return source => {
     if (!scripts.has(source)) {
-      const tree = ts.createSourceFile('asset.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-      let checker;
-      const getChecker = () => (checker ??= scriptChecker(tree));
+      if (!syntax.has(source)) {
+        const tree = ts.createSourceFile('asset.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+        let checker;
+        syntax.set(source, { tree, getChecker: () => (checker ??= scriptChecker(tree)) });
+      }
+      const { tree, getChecker } = syntax.get(source);
       const bindingOf = node => {
         const checker = getChecker();
         const symbol =
@@ -1188,6 +1209,32 @@ function scriptCache(origin, scriptStyles) {
         }
         const call = ts.isCallExpression(node);
         let method = call && resolvedMember(node.expression);
+        // jQuery converts explicit script responses even when the stored object has
+        // a generic MIME type and no filename extension.
+        if (method === 'getScript' && node.arguments.length) domLoads.push({ target: node.arguments[0], kind: 'js' });
+        if (method === 'ajax' && node.arguments.length) {
+          const optionsArg = node.arguments.at(-1);
+          const options = (ts.isIdentifier(optionsArg) && constantInitializer(bindingOf(optionsArg))) || optionsArg;
+          if (ts.isObjectLiteralExpression(options)) {
+            const values = new Map(
+              options.properties
+                .filter(p => ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
+                .map(p => [p.name.text, p.initializer ?? p.name]),
+            );
+            const dataType = values.get('dataType');
+            if (dataType && address(dataType, origin).text.toLowerCase().split(/\s+/).includes('script')) {
+              const target = values.get('url') ?? (node.arguments.length > 1 && node.arguments[0]);
+              if (!target) throw new Error('Cannot verify the script response URL');
+              domLoads.push({ target, kind: 'js' });
+            }
+          }
+        }
+        if (
+          (method === 'get' || method === 'post') &&
+          node.arguments.length > 1 &&
+          address(node.arguments.at(-1), origin).text.toLowerCase() === 'script'
+        )
+          domLoads.push({ target: node.arguments[0], kind: 'js' });
         if (
           ts.isBindingElement(node) &&
           ts.isObjectBindingPattern(node.parent) &&
@@ -1767,18 +1814,16 @@ function addReferences(
         if (base !== finalBase) scanCss(value, 'value', finalBase, graph.visitCode);
       } else if (name === 'srcset' || name === 'imagesrcset') {
         for (const url of srcsetUrls(value)) addUrl(url);
-      } else {
-        if (name.startsWith('data-')) {
-          addPossibleAsset(refs, value, base, site, deployedKeys);
-          if (base !== finalBase) addPossibleAsset(refs, value, finalBase, site, deployedKeys);
-          for (const url of srcsetUrls(value)) {
-            if (url === value) continue;
-            addPossibleAsset(refs, url, base, site, deployedKeys);
-            if (base !== finalBase) addPossibleAsset(refs, url, finalBase, site, deployedKeys);
-          }
-        }
-        scan(value, addUrl);
-      }
+      } else if (name.startsWith('data-')) {
+        const possible = url => {
+          if (partial && url.includes(MARKUP_SLOT)) return addUrl(url);
+          addPossibleAsset(refs, url, base, site, deployedKeys);
+          if (base !== finalBase) addPossibleAsset(refs, url, finalBase, site, deployedKeys);
+        };
+        possible(value);
+        for (const url of srcsetUrls(value)) if (url !== value) possible(url);
+        if (!name.endsWith('srcset')) scan(value, possible);
+      } else scan(value, addUrl);
     }
     if (node.nodeName === '#text') {
       if (node.parentNode?.tagName === 'style') {
@@ -1886,9 +1931,11 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
   const importedFiles = new Set();
   const styles = cssAssetReferences(builtRefs, site, deployedKeys);
   const siteOrigin = new URL(site.siteUrl).origin;
+  const roots = documentRoots(site);
+  const syntax = new Map();
   const scriptCaches = new Map();
   function scriptFor(source, origin = siteOrigin) {
-    if (!scriptCaches.has(origin)) scriptCaches.set(origin, scriptCache(origin, styles.scriptStyles));
+    if (!scriptCaches.has(origin)) scriptCaches.set(origin, scriptCache(origin, styles.scriptStyles, syntax));
     return scriptCaches.get(origin)(source);
   }
   const checkedNavigations = new Set();
@@ -1986,12 +2033,12 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     const builtHtml = fs.readFileSync(path.join(dist, object.Key));
     if (!builtHtml.equals(page.html)) throw new Error(`Live HTML differs from dist: ${object.Key}`);
     const route = routeToUrl('', object.Key);
-    const paths = new Set([objectPath(object.Key), ...(site === STAGING ? gatewayPaths(route) : [route])]);
-    const pageUrls =
-      object.Key === '404.html'
-        ? [new ErrorPageUrl(site, deployedKeys, files)]
-        : [...paths].map(pathname => new URL(pathname, site.siteUrl));
-    if (site === PRODUCTION) pageUrls.push(storageDocumentUrl(object.Key, site));
+    const paths = site === STAGING ? gatewayPaths(route) : [route];
+    const pageUrls = roots.flatMap(({ base, routes }) => {
+      if (routes && object.Key === '404.html') return [new ErrorPageUrl(base, deployedKeys, files)];
+      const addresses = new Set([objectPath(object.Key), ...(routes ? paths : [])]);
+      return [...addresses].map(pathname => new URL(pathname.slice(1), base));
+    });
     const document = parse(builtHtml.toString('utf8'), { scriptingEnabled: false, sourceCodeLocationInfo: true });
     for (const pageUrl of pageUrls) {
       const base = addReferences(builtRefs, document, pageUrl, review);
@@ -2012,7 +2059,7 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     mediaTypes,
   );
   const pageUrls = [...documentBases.keys()];
-  const origins = site === PRODUCTION ? [siteOrigin, storageDocumentUrl('', site).origin] : [siteOrigin];
+  const origins = new Set(roots.map(({ base }) => base.origin));
   for (const key of files) {
     if (key.startsWith(config.prefix) && !deployedKeys.has(key))
       throw new Error(`Incomplete deployment: missing bucket object ${key}`);
@@ -2044,7 +2091,8 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     addReferences(builtRefs, fragment, base, review, true, partial);
   }
   for (const [key, contentType] of xmlDocuments) {
-    const bases = [new URL(objectPath(key), site.siteUrl), storageDocumentUrl(key, site)];
+    const bases = roots.map(({ base }) => new URL(objectPath(key).slice(1), base));
+    if (site === STAGING) bases.push(storageDocumentUrl(key, site));
     // A standalone drawing has its own stylesheet cascade. A reference back to the
     // drawing (e.g. url(#gradient)) is not a dependency on a second object.
     const references = new Set();

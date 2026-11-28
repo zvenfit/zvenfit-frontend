@@ -304,8 +304,9 @@ released.
    module and CSS imports, must exist in the build and match their bytes in storage, even when
    their names are outside `_astro/`. The planner also compares every JS and CSS file
    in the release inventory with storage, by media type or filename. When a script
-   names a same-bucket program, its verified contents are checked even for library
-   loaders such as `jQuery.getScript()`. An external script in inline SVG receives the same
+   names a same-bucket program, the planner checks its contents for library
+   loaders too. An explicit jQuery script request also checks extensionless files
+   served with a generic media type. An external script in inline SVG receives the same
    check. Its `href` takes precedence over the legacy `xlink:href`. When a script
    sets the URL of a DOM script or stylesheet link, the referenced local code
    and its imports are checked against storage. For a local helper the planner follows the
@@ -343,7 +344,9 @@ released.
    identifies the object. A gradient or other reference to the same drawing
    from its CSS is local to that drawing. References to another object still
    protect it. The generated sitemap and the site's two logos are supported.
-   Production HTML is also checked at its public path-style Object Storage URL.
+   Production HTML is also checked at the configured site origins and the public
+   object and website URLs for the bucket, including path-style and virtual-hosted
+   forms. An import map can select different modules at each address.
    A relative link and a script using `location.origin` can resolve differently there.
    In inline SVG, CSS presentation
    attributes such as `fill`, `stroke` and `filter` resolve resource URLs against
