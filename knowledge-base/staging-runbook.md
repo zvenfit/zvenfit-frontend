@@ -322,6 +322,8 @@ released.
    storage URL. An unsupported XML vocabulary, an active SVG
    element, an XML stylesheet instruction, or unreadable XML stops the plan and
    identifies the object. The generated sitemap and the site's two logos are supported.
+   Production HTML is also checked at its public path-style Object Storage URL.
+   A relative link and a script using `location.origin` can resolve differently there.
    In inline SVG, CSS presentation
    attributes such as `fill`, `stroke` and `filter` resolve resource URLs against
    the document base. A fragment such as `url(#brand)` refers to the document itself.

@@ -166,6 +166,14 @@ class ErrorPageUrl extends URL {
 
 const storageHosts = new Set(['storage.yandexcloud.net', 'website.yandexcloud.net']);
 
+function objectPath(key) {
+  return '/' + key.split('/').map(encodeURIComponent).join('/');
+}
+
+function storageDocumentUrl(key, site) {
+  return new URL('/' + site.s3Bucket + objectPath(key), 'https://storage.yandexcloud.net');
+}
+
 function siteKey(value, base, site) {
   if (!URL.canParse(value, base)) return;
   const url = new URL(value, base);
@@ -347,7 +355,7 @@ function addModuleReferences(source, base, importMap, visitCode) {
 function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, queueMarkup, inspectNode) {
   const errorBase = [...bases].find(base => base instanceof ErrorPageUrl);
   const assetBases = [...bases].filter(base => assetKey('.', base, site));
-  const origin = new URL(site.siteUrl).origin;
+  const { origin } = script;
   function visit(node) {
     if (inspectNode) inspectNode(node);
     const dynamic = ts.isTemplateExpression(node);
@@ -374,7 +382,7 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, q
     ) {
       if (urlArgs?.[1] === argument) return; // A base URL need not itself identify a file.
       const { text: value, fixed } = script.address(node, origin);
-      const markup = fixed ? value : dynamic || addition ? script.markupPattern(node) : '';
+      const markup = fixed ? value : script.markupPattern(node);
       if (/<[a-z][\w:-]*(?=[\s/>])/i.test(markup) && !urlArgs) {
         for (const base of bases) {
           queueMarkup(markup, base, !fixed);
@@ -510,7 +518,7 @@ function rootedAtLocation(value, base) {
 }
 
 // Return the fixed portion of a request before its first runtime substitution.
-function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, onlyJoined) {
+function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, stringParts) {
   const constants = new Map();
   const unknown = { text: '', fixed: false };
   function address(node, origin) {
@@ -530,25 +538,12 @@ function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, onlyJoined) {
       }
       return values.get(declaration);
     }
-    if (ts.isCallExpression(node)) {
-      const method = memberName(node.expression);
-      const receiver = node.expression.expression;
-      if (method === 'concat') {
-        const pieces = [receiver, ...node.arguments].map(part => address(part, origin));
-        if (pieces.every(part => part.fixed)) return { text: pieces.map(part => part.text).join(''), fixed: true };
-      } else if (method === 'join' && node.arguments.length <= 1) {
-        let array = receiver;
-        if (ts.isIdentifier(array)) {
-          const declaration = bindingOf(array);
-          array = declaration && onlyJoined(declaration) ? constantInitializer(declaration) : undefined;
-        }
-        if (array && ts.isArrayLiteralExpression(array)) {
-          const pieces = array.elements.map(part => address(part, origin));
-          const separator = node.arguments.length ? address(node.arguments[0], origin) : { text: ',', fixed: true };
-          if (separator.fixed && pieces.every(part => part.fixed))
-            return { text: pieces.map(part => part.text).join(separator.text), fixed: true };
-        }
-      }
+    const assembly = stringParts(node);
+    if (assembly) {
+      const pieces = assembly.parts.map(part => address(part, origin));
+      const separator = assembly.separator ? address(assembly.separator, origin) : { text: assembly.glue, fixed: true };
+      if (pieces.every(part => part.fixed) && separator.fixed)
+        return { text: pieces.map(part => part.text).join(separator.text), fixed: true };
     }
     const args = urlConstructorArguments(node);
     if (args?.length) {
@@ -740,17 +735,35 @@ function scriptCache(origin, scriptStyles) {
       const getChecker = () => (checker ??= scriptChecker(tree));
       const bindingOf = node => getChecker().getSymbolAtLocation(node)?.valueDeclaration;
       const urlBaseBindings = new Map();
-      const address = scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, declaration =>
-        everyUse(declaration, ref => {
-          const member = ref.parent;
-          return (
-            memberName(member) === 'join' &&
-            member.expression === ref &&
-            ts.isCallExpression(member.parent) &&
-            member.parent.expression === member
-          );
-        }),
-      );
+      // Use the same string operands for exact URLs and for markup with runtime substitutions.
+      function stringParts(node) {
+        if (!ts.isCallExpression(node)) return;
+        const method = memberName(node.expression);
+        const receiver = node.expression.expression;
+        if (method === 'concat') return { parts: [receiver, ...node.arguments], glue: '' };
+        if (method !== 'join' || node.arguments.length > 1) return;
+        let array = receiver;
+        if (ts.isIdentifier(array)) {
+          const declaration = bindingOf(array);
+          if (
+            !declaration ||
+            !everyUse(declaration, ref => {
+              const member = ref.parent;
+              return (
+                memberName(member) === 'join' &&
+                member.expression === ref &&
+                ts.isCallExpression(member.parent) &&
+                member.parent.expression === member
+              );
+            })
+          )
+            return;
+          array = constantInitializer(declaration);
+        }
+        if (array && ts.isArrayLiteralExpression(array))
+          return { parts: array.elements, separator: node.arguments[0], glue: ',' };
+      }
+      const address = scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, stringParts);
       const patterns = new Map();
       function markupPattern(node) {
         if (!patterns.has(node)) {
@@ -759,7 +772,8 @@ function scriptCache(origin, scriptStyles) {
           let text = MARKUP_SLOT;
           if (value.fixed) text = value.text;
           else if (ts.isIdentifier(node)) {
-            const init = constantInitializer(bindingOf(node));
+            const declaration = bindingOf(node);
+            const init = constantInitializer(declaration) ?? destructuredInitializer(declaration);
             if (init) text = markupPattern(init);
           } else if (ts.isParenthesizedExpression(node)) text = markupPattern(node.expression);
           else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken)
@@ -768,6 +782,13 @@ function scriptCache(origin, scriptStyles) {
             text =
               node.head.text +
               node.templateSpans.map(span => markupPattern(span.expression) + span.literal.text).join('');
+          else {
+            const assembly = stringParts(node);
+            if (assembly)
+              text = assembly.parts
+                .map(markupPattern)
+                .join(assembly.separator ? markupPattern(assembly.separator) : assembly.glue);
+          }
           patterns.set(node, text);
         }
         return patterns.get(node);
@@ -953,12 +974,12 @@ function scriptCache(origin, scriptStyles) {
           // A write to a CSS property can target a style object regardless of its inferred type.
           if (member === 'textContent' || member === 'innerText' || member === 'innerHTML') {
             const value = address(node.right, origin);
+            const pattern = value.fixed ? value.text : markupPattern(node.right);
             if (
               hasDomType(receiver, ['HTMLStyleElement', 'SVGStyleElement']) ||
-              (member !== 'innerHTML' &&
-                value.fixed &&
-                /[{@]/.test(value.text) &&
-                hasCssResourceToken(value.text, true))
+              (!/^\s*</.test(pattern) &&
+                /[{@]/.test(pattern) &&
+                (hasCssResourceToken(pattern, member !== 'innerHTML') || /^\s*@import\b/i.test(pattern)))
             ) {
               if (!value.fixed) throw new Error('Cannot verify computed CSS stylesheet text');
               scriptStyles.stylesheet.add(value.text);
@@ -1001,6 +1022,7 @@ function scriptCache(origin, scriptStyles) {
       let targets;
       scripts.set(source, {
         tree,
+        origin,
         address,
         onlyUsedInComposition,
         onlyUsedAsUrlBase,
@@ -1177,7 +1199,7 @@ function addReferences(
     importedFiles,
     finalBase,
     deployedKeys,
-    scriptFor,
+    source => scriptFor(source, pageUrl.origin),
     scanCss,
     queueMarkup,
   );
@@ -1391,7 +1413,12 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
   const verifiedText = new Map();
   const importedFiles = new Set();
   const styles = cssAssetReferences(builtRefs, site, deployedKeys);
-  const scriptFor = scriptCache(new URL(site.siteUrl).origin, styles.scriptStyles);
+  const siteOrigin = new URL(site.siteUrl).origin;
+  const scriptCaches = new Map();
+  function scriptFor(source, origin = siteOrigin) {
+    if (!scriptCaches.has(origin)) scriptCaches.set(origin, scriptCache(origin, styles.scriptStyles));
+    return scriptCaches.get(origin)(source);
+  }
   const checkedNavigations = new Set();
   function checkNavigation(key) {
     if (!deployedKeys.has(key) || pages.has(key) || checkedNavigations.has(key)) return;
@@ -1486,11 +1513,14 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     const builtHtml = fs.readFileSync(path.join(dist, object.Key));
     if (!builtHtml.equals(page.html)) throw new Error(`Live HTML differs from dist: ${object.Key}`);
     const route = routeToUrl('', object.Key);
-    const paths = new Set(['/' + object.Key, ...(site === STAGING ? gatewayPaths(route) : [route])]);
+    const paths = new Set([objectPath(object.Key), ...(site === STAGING ? gatewayPaths(route) : [route])]);
+    const pageUrls =
+      object.Key === '404.html'
+        ? [new ErrorPageUrl(site, deployedKeys, files)]
+        : [...paths].map(pathname => new URL(pathname, site.siteUrl));
+    if (site === PRODUCTION) pageUrls.push(storageDocumentUrl(object.Key, site));
     const document = parse(builtHtml.toString('utf8'), { scriptingEnabled: false, sourceCodeLocationInfo: true });
-    for (const pathname of paths) {
-      const pageUrl =
-        object.Key === '404.html' ? new ErrorPageUrl(site, deployedKeys, files) : new URL(pathname, site.siteUrl);
+    for (const pageUrl of pageUrls) {
       const base = addReferences(builtRefs, document, pageUrl, review);
       documentBases.set(base.href, base);
     }
@@ -1508,6 +1538,7 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     queueMarkup,
   );
   const pageUrls = [...documentBases.keys()];
+  const origins = site === PRODUCTION ? [siteOrigin, storageDocumentUrl('', site).origin] : [siteOrigin];
   for (const key of files) {
     if (key.startsWith(config.prefix) && !deployedKeys.has(key))
       throw new Error(`Incomplete deployment: missing bucket object ${key}`);
@@ -1516,9 +1547,19 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
       const source = fs.readFileSync(path.join(dist, key), 'utf8');
       if (!importedFiles.has(key)) addModuleReferences(source, fileUrl, {}, fallback.visitCode);
       // The graph already recorded the actual document bases of loaded scripts.
-      addScriptLiterals(builtRefs, scriptFor(source), pageUrls, fileUrl, site, deployedKeys, (value, href, partial) => {
-        if (!importedFiles.has(key)) queueMarkup(value, documentBases.get(href), partial);
-      });
+      for (const origin of origins) {
+        addScriptLiterals(
+          builtRefs,
+          scriptFor(source, origin),
+          pageUrls,
+          fileUrl,
+          site,
+          deployedKeys,
+          (value, href, partial) => {
+            if (!importedFiles.has(key)) queueMarkup(value, documentBases.get(href), partial);
+          },
+        );
+      }
     } else if (/\.css$/i.test(key)) {
       scanCss(fs.readFileSync(path.join(dist, key), 'utf8'), 'stylesheet', fileUrl, fallback.visitCode);
     }
@@ -1528,11 +1569,7 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     addReferences(builtRefs, fragment, base, review, true, partial);
   }
   for (const [key, contentType] of xmlDocuments) {
-    const encoded = key.split('/').map(encodeURIComponent).join('/');
-    const bases = [
-      new URL('/' + encoded, site.siteUrl),
-      new URL('/' + site.s3Bucket + '/' + encoded, 'https://storage.yandexcloud.net'),
-    ];
+    const bases = [new URL(objectPath(key), site.siteUrl), storageDocumentUrl(key, site)];
     checkXmlDocument(client.readAsset(key), contentType, key, {
       reference(value) {
         for (const base of bases) {

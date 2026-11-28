@@ -627,6 +627,76 @@ test('HTML assembled by joining an array retains complete resource attributes', 
   assert.deepEqual(box.run(true), [unused]);
 });
 
+test('joined HTML retains a fixed src when a separate attribute is dynamic', t => {
+  const old = object('_astro/old.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [old, unused]);
+  const dist = path.join(box.root, 'dist');
+  for (const expr of [
+    `['<img src="/_astro/old.png"', 'alt="'+document.title+'">'].join(' ')`,
+    `['<img src="/_as','tro/old.png" alt="',window.label,'">'].join('')`,
+    `'<img alt="'.concat(window.label,'" src="/_as','tro/old.png">')`,
+  ]) {
+    fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>document.body.innerHTML=' + expr + '</script>');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + old.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, old.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+});
+
+test('partially computed stylesheets written to a queried element stop before listing candidates', t => {
+  const old = object('_astro/old.png');
+  const box = fixture(t, [old]);
+  const page = path.join(box.root, 'dist/index.html');
+  for (const property of ['textContent', 'innerHTML', 'innerText']) {
+    for (const rules of [
+      '`body{background:url(/_astro/old.png);color:${window.color}}`',
+      '`body{color:${window.color};background:url(/_astro/old.png)}`',
+    ]) {
+      fs.writeFileSync(
+        page,
+        html +
+          '<style id="theme"></style><script>document.getElementById("theme").' +
+          property +
+          '=' +
+          rules +
+          '</script>',
+      );
+      for (const execute of [false, true]) assert.throws(() => box.run(execute), /computed CSS stylesheet/);
+    }
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(page, html + '<script>document.body.textContent=`Color: ${window.color}`</script>');
+  assert.deepEqual(box.run(), [old]);
+});
+
+test('production HTML protects assets addressed from its public path-style storage URL', t => {
+  const old = object('_astro/old.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [old, unused]);
+  const dist = path.join(box.root, 'dist');
+  for (const ref of ['/zvenfit-frontend/_astro/old.png', '../zvenfit-frontend/_astro/old.png']) {
+    fs.writeFileSync(path.join(dist, 'index.html'), html + '<img src="' + ref + '">');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute, 'production'), {
+        message: 'Incomplete dist: missing referenced asset ' + old.Key,
+      });
+  }
+  fs.writeFileSync(
+    path.join(dist, 'index.html'),
+    html + '<script>fetch(new URL("/zvenfit-frontend/_astro/old.png", location.origin))</script>',
+  );
+  for (const execute of [false, true])
+    assert.throws(() => box.run(execute, 'production'), {
+      message: 'Incomplete dist: missing referenced asset ' + old.Key,
+    });
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, old.Key), '');
+  assert.deepEqual(box.run(true, 'production'), [unused]);
+});
+
 test('an unresolved filename in a generated HTML asset URL stops both plans', t => {
   const used = object('_astro/old.png');
   const box = fixture(t, [used]);
