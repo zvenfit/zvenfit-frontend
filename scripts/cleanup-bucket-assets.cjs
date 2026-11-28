@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { MIMEType } = require('node:util');
 
 const { parse, parseFragment } = require('parse5');
 const { checkXmlDocument } = require('./lib/cleanup-xml.cjs');
@@ -320,7 +321,7 @@ function cssAssetReferences(refs, site, deployedKeys) {
     collect(css.parse(value, { context, parseCustomProperty: true }), base, visitCode, finalBase, context === 'value');
   }
 
-  function resolve(documentBases) {
+  function resolve(documentBases = []) {
     // A CSSOM write may target an element's inline style or a rule in a linked stylesheet.
     for (const [href, base] of documentBases) styleBases.set(href, base);
     for (const [context, sources] of Object.entries(scriptStyles)) {
@@ -488,28 +489,43 @@ function constantInitializer(declaration) {
 }
 
 // Destructuring a fresh literal copies its property into the lexical const binding.
-function destructuredInitializer(binding) {
+function destructuredInitializer(binding, bindingOf) {
   if (!binding || !ts.isBindingElement(binding) || binding.dotDotDotToken) return;
   const pattern = binding.parent;
   const declaration = pattern.parent;
   if (!ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
   const source = declaration.initializer;
   if (!source) return;
+  let value;
+  if (ts.isArrayBindingPattern(pattern) && ts.isArrayLiteralExpression(source)) {
+    if (source.elements.some(ts.isSpreadElement)) return;
+    value = source.elements[pattern.elements.indexOf(binding)];
+  } else {
+    const name = (binding.propertyName ?? binding.name).text;
+    if (
+      !name ||
+      !ts.isObjectBindingPattern(pattern) ||
+      !ts.isObjectLiteralExpression(source) ||
+      !source.properties.every(prop => ts.isPropertyAssignment(prop) && !ts.isComputedPropertyName(prop.name))
+    )
+      return;
+    value = source.properties.findLast(prop => prop.name.text === name)?.initializer;
+    // An inherited property can prevent a missing own property from taking the default.
+    if (
+      !value &&
+      (Object.hasOwn(Object.prototype, name) || source.properties.some(prop => prop.name.text === '__proto__'))
+    )
+      return;
+  }
+  while (value && ts.isParenthesizedExpression(value)) value = value.expression;
   if (
-    ts.isArrayBindingPattern(pattern) &&
-    ts.isArrayLiteralExpression(source) &&
-    !source.elements.some(ts.isSpreadElement)
+    !value ||
+    ts.isOmittedExpression(value) ||
+    ts.isVoidExpression(value) ||
+    (ts.isIdentifier(value) && value.text === 'undefined' && !bindingOf(value))
   )
-    return source.elements[pattern.elements.indexOf(binding)];
-  const name = (binding.propertyName ?? binding.name).text;
-  if (
-    !name ||
-    !ts.isObjectBindingPattern(pattern) ||
-    !ts.isObjectLiteralExpression(source) ||
-    !source.properties.every(prop => ts.isPropertyAssignment(prop) && !ts.isComputedPropertyName(prop.name))
-  )
-    return;
-  return source.properties.findLast(prop => prop.name.text === name)?.initializer;
+    return binding.initializer;
+  return value;
 }
 
 // Root-relative paths need only the page's origin, even when its pathname is unknown.
@@ -524,7 +540,7 @@ function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, stringParts) {
   function address(node, origin) {
     if (ts.isIdentifier(node)) {
       const declaration = bindingOf(node);
-      let init = constantInitializer(declaration) ?? destructuredInitializer(declaration);
+      let init = constantInitializer(declaration) ?? destructuredInitializer(declaration, bindingOf);
       if (!init) return unknown;
       while (ts.isParenthesizedExpression(init)) init = init.expression;
       // const keeps the binding stable, but a URL object can be changed by any alias.
@@ -773,7 +789,7 @@ function scriptCache(origin, scriptStyles) {
           if (value.fixed) text = value.text;
           else if (ts.isIdentifier(node)) {
             const declaration = bindingOf(node);
-            const init = constantInitializer(declaration) ?? destructuredInitializer(declaration);
+            const init = constantInitializer(declaration) ?? destructuredInitializer(declaration, bindingOf);
             if (init) text = markupPattern(init);
           } else if (ts.isParenthesizedExpression(node)) text = markupPattern(node.expression);
           else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken)
@@ -896,17 +912,45 @@ function scriptCache(origin, scriptStyles) {
           names.includes(checker.getApparentType(part).symbol?.name),
         );
       }
+      // DOM insertion methods concatenate their text arguments. A Text node contributes
+      // the string passed to createTextNode(), including when held in a lexical const.
+      function insertedText(node, seen = new Set()) {
+        if (seen.has(node)) return MARKUP_SLOT;
+        seen.add(node);
+        if (ts.isParenthesizedExpression(node)) return insertedText(node.expression, seen);
+        if (ts.isIdentifier(node)) {
+          const declaration = bindingOf(node);
+          const init = constantInitializer(declaration) ?? destructuredInitializer(declaration, bindingOf);
+          if (init) return insertedText(init, seen);
+        }
+        if (ts.isCallExpression(node) && resolvedMember(node.expression) === 'createTextNode' && node.arguments.length)
+          return markupPattern(node.arguments[0]);
+        return markupPattern(node);
+      }
+
+      function recordStyleText(pattern, receiver, includeStrings) {
+        const looksLikeRule =
+          !/^\s*</.test(pattern) &&
+          /[{@]/.test(pattern) &&
+          (hasCssResourceToken(pattern, includeStrings) || /^\s*@import\b/i.test(pattern));
+        if (!looksLikeRule && !hasDomType(receiver, ['HTMLStyleElement', 'SVGStyleElement'])) return;
+        if (pattern.includes(MARKUP_SLOT)) throw new Error('Cannot verify computed CSS stylesheet text');
+        scriptStyles.stylesheet.add(pattern);
+      }
       function collectDeclarations(node) {
         const call = ts.isCallExpression(node);
         let method = call && resolvedMember(node.expression);
         if (call && method === undefined && ts.isElementAccessExpression(node.expression)) {
           const type = getChecker().getTypeAtLocation(node.expression.argumentExpression);
-          const names = (type.isUnion() ? type.types : [type])
-            .filter(part => part.isStringLiteral())
-            .map(part => part.value);
-          if (names.length && names.every(name => ['replace', 'replaceSync', 'insertRule'].includes(name)))
+          const possibleTypes = type.isUnion() ? type.types : [type];
+          const names = possibleTypes.filter(part => part.isStringLiteral()).map(part => part.value);
+          const allNamed = names.length === possibleTypes.length;
+          if (allNamed && names.every(name => ['replace', 'replaceSync', 'insertRule'].includes(name)))
             method = 'insertRule'; // each can consume a complete CSS rule
-          else if (names.some(name => ['setProperty', 'insertRule', 'replaceSync'].includes(name)))
+          else if (
+            names.some(name => ['setProperty', 'insertRule', 'replaceSync'].includes(name)) ||
+            (!allNamed && hasDomType(node.expression.expression, ['CSSStyleDeclaration', 'CSSStyleSheet']))
+          )
             throw new Error('Cannot verify a computed CSSOM method');
         }
         // Complete stylesheet strings can reach <style> or a constructed sheet through
@@ -926,6 +970,15 @@ function scriptCache(origin, scriptStyles) {
             (hasCssResourceToken(value.text, false) || /^\s*@import\b/i.test(value.text))
           )
             scriptStyles.stylesheet.add(value.text);
+        }
+        if (
+          call &&
+          ['append', 'prepend', 'replaceChildren', 'appendChild', 'insertBefore', 'replaceChild'].includes(method)
+        ) {
+          // insertBefore() and replaceChild() take a sibling as their second argument.
+          const args = ['insertBefore', 'replaceChild'].includes(method) ? node.arguments.slice(0, 1) : node.arguments;
+          if (args.length)
+            recordStyleText(args.map(arg => insertedText(arg)).join(''), node.expression.expression, false);
         }
         if (
           ts.isNewExpression(node) &&
@@ -973,17 +1026,7 @@ function scriptCache(origin, scriptStyles) {
           const receiver = node.left.expression;
           // A write to a CSS property can target a style object regardless of its inferred type.
           if (member === 'textContent' || member === 'innerText' || member === 'innerHTML') {
-            const value = address(node.right, origin);
-            const pattern = value.fixed ? value.text : markupPattern(node.right);
-            if (
-              hasDomType(receiver, ['HTMLStyleElement', 'SVGStyleElement']) ||
-              (!/^\s*</.test(pattern) &&
-                /[{@]/.test(pattern) &&
-                (hasCssResourceToken(pattern, member !== 'innerHTML') || /^\s*@import\b/i.test(pattern)))
-            ) {
-              if (!value.fixed) throw new Error('Cannot verify computed CSS stylesheet text');
-              scriptStyles.stylesheet.add(value.text);
-            }
+            recordStyleText(markupPattern(node.right), receiver, member !== 'innerHTML');
           } else if (
             (member === 'style' ||
               (member === 'cssText' && node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken)) &&
@@ -1381,12 +1424,14 @@ function displayKey(key) {
 function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
   const release = client.deployment();
   if (sha !== release.sha) throw new Error('The checkout SHA differs from the deployed SHA');
-  const files = new Set(
-    fs
-      .readdirSync(dist, { recursive: true, withFileTypes: true })
-      .filter(entry => entry.isFile())
-      .map(entry => path.relative(dist, path.join(entry.parentPath, entry.name)).split(path.sep).join('/')),
-  );
+  // The uploader follows symlinks. Do not plan from a partial inventory or follow a link outside dist.
+  if (fs.lstatSync(dist).isSymbolicLink()) throw new Error('Cannot verify symlink at dist');
+  const files = new Set();
+  for (const entry of fs.readdirSync(dist, { recursive: true, withFileTypes: true })) {
+    const key = path.relative(dist, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
+    if (entry.isSymbolicLink()) throw new Error('Cannot verify symlink in dist: ' + key);
+    if (entry.isFile()) files.add(key);
+  }
   const pages = new Set([...files].filter(key => key.endsWith('.html')));
   if (!pages.has('index.html')) throw new Error('Incomplete dist: missing index.html');
 
@@ -1401,8 +1446,15 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
   for (const { Key: key } of objects) {
     if (pages.has(key)) continue;
     const contentType = client.contentType(key);
-    const type = contentType?.split(';', 1)[0].trim().toLowerCase();
-    if (!type || type === 'text/html' || type === 'application/xhtml+xml')
+    let type;
+    try {
+      // Fetch splits unquoted commas before parsing. A combined header is not one stored media type.
+      if (contentType && !contentType.replace(/"(?:[^"\\]|\\.)*"/g, '').includes(','))
+        type = new MIMEType(contentType).essence;
+    } catch {
+      // A browser can sniff an absent or invalid Content-Type as HTML.
+    }
+    if (!type || ['unknown/unknown', 'application/unknown', '*/*', 'text/html', 'application/xhtml+xml'].includes(type))
       throw new Error('Cannot verify bucket document outside the release page set: ' + key);
     if (type.endsWith('/xml') || type.endsWith('+xml')) xmlDocuments.set(key, contentType);
     mediaTypes.set(key, type);
@@ -1570,21 +1622,29 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
   }
   for (const [key, contentType] of xmlDocuments) {
     const bases = [new URL(objectPath(key), site.siteUrl), storageDocumentUrl(key, site)];
+    // A standalone drawing has its own stylesheet cascade. A reference back to the
+    // drawing (e.g. url(#gradient)) is not a dependency on a second object.
+    const references = new Set();
+    const documentStyles = cssAssetReferences(references, site, deployedKeys);
     checkXmlDocument(client.readAsset(key), contentType, key, {
       reference(value) {
         for (const base of bases) {
           if (!['http:', 'https:'].includes(new URL(value, base).protocol))
             throw new Error('Cannot verify XML document ' + key + ': embedded URL');
-          addAssetUrl(builtRefs, value, base, site);
+          addAssetUrl(references, value, base, site);
         }
       },
       style(value, context) {
         for (const base of bases)
-          scanCss(value, context, base, () => {
+          documentStyles.scan(value, context, base, () => {
             throw new Error('Cannot verify XML document ' + key + ': CSS import');
           });
       },
     });
+    documentStyles.resolve();
+    for (const target of references) {
+      if (target !== key) builtRefs.add(target);
+    }
   }
   styles.resolve(documentBases);
   for (const key of builtRefs) {

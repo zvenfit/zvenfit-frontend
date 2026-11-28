@@ -278,12 +278,15 @@ released.
    toolchain and public site settings. Only its `dist/` output is mounted writable.
    The host keeps the Environment’s OIDC and storage credentials. It reads every HTML
    object directly from storage, including 404. For every key outside the release's
-   lowercase `.html` page set, it reads the stored Content-Type. Missing types and
-   unexpected HTML or XHTML documents stop planning, including pages accessible
-   only by direct URL. The error identifies the key to investigate. All pages must carry that
-   release metadata and match the rebuilt HTML byte for byte, including
+   lowercase `.html` page set, it checks the stored Content-Type. An absent,
+   malformed, combined or browser-sniffable type (e.g. `application/unknown`)
+   stops the plan, as do unexpected HTML and XHTML documents. This check
+   includes objects accessible only by direct URL. The error identifies the key
+   to investigate. All pages must carry that release metadata and match the rebuilt HTML byte for byte, including
    inline CSS and scripts. Every `_astro/` file in the build, including
-   indirect dependencies such as fonts, must exist in the bucket. Asset URLs
+   indirect dependencies such as fonts, must exist in the bucket. If the build
+   contains a symlink, planning stops and identifies its path. Compare that
+   path with the release upload, which follows links. Asset URLs
    in inline and built stylesheets are resolved against their document or
    stylesheet URL. For CSS custom properties, the planner checks matching bucket keys
    at the declaration and at each stylesheet or inline style that consumes the value
@@ -321,7 +324,9 @@ released.
    drawings and sitemap locations against the site's URL and the bucket's path-style
    storage URL. An unsupported XML vocabulary, an active SVG
    element, an XML stylesheet instruction, or unreadable XML stops the plan and
-   identifies the object. The generated sitemap and the site's two logos are supported.
+   identifies the object. A gradient or other reference to the same drawing
+   from its CSS is local to that drawing. References to another object still
+   protect it. The generated sitemap and the site's two logos are supported.
    Production HTML is also checked at its public path-style Object Storage URL.
    A relative link and a script using `location.origin` can resolve differently there.
    In inline SVG, CSS presentation
@@ -349,8 +354,11 @@ released.
    `insertRule()` receive the same resource check. The same applies to
    `CSSStyleSheet.replaceSync()`, `replace()` and stylesheet text assigned to a
    `<style>` element. Static CSS rules containing resources are checked when scripts
-   pass them through DOM queries or text insertion methods as well. Computed CSSOM
-   names include lexical string constants and destructured literals. A constructed stylesheet with an unverified base stops planning.
+   pass them through DOM queries or text insertion methods as well. Appended CSS
+   with a resource and unresolved interpolation stops planning, including text
+   passed through `createTextNode()`. Computed CSSOM names include lexical
+   string constants and defaults in object and array destructuring. A constructed
+   stylesheet with an unverified base stops planning.
    A computed whole style or inserted rule that cannot be resolved stops planning. For assignments such as
    `style.backgroundImage`, the planner checks the CSS value even when the receiver
    has an unknown type or a plain-object fallback. It excludes a local empty data

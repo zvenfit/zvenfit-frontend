@@ -166,6 +166,128 @@ test('local embedded documents stop planning before an SVG dependency can become
   assert.deepEqual(box.run(), [old]);
 });
 
+test('computed CSS appended to style elements stops both plans before reporting a referenced asset', t => {
+  const stale = object('_astro/old.png');
+  const box = fixture(t, [stale]);
+  const page = path.join(box.root, 'dist/index.html');
+  const write = source => fs.writeFileSync(page, html + '<style id="theme"></style><script>' + source + '</script>');
+  for (const insert of [
+    "document.querySelector('style').append(css)",
+    "document.getElementById('theme').append(document.createTextNode(css))",
+    "const node=document.createTextNode(css);document.querySelector('style').appendChild(node)",
+    "document.getElementById('theme').append('body{color:', window.color, ';background:url(/_astro/old.png)}')",
+  ]) {
+    write("const css='body{color:'+window.color+';background:url(/_astro/old.png)}';" + insert);
+    for (const execute of [false, true]) assert.throws(() => box.run(execute), /computed CSS stylesheet/);
+  }
+  assert.deepEqual(box.reports, []);
+  write("document.querySelector('style').append('body{color:red}')");
+  assert.deepEqual(box.run(true), [stale]);
+  assert.deepEqual(box.removed, []);
+});
+
+test('CSSOM method defaults preserve used assets for object and array destructuring', t => {
+  const used = object('_astro/old.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = source => fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + source + '</script>');
+  for (const binding of [
+    'const {fn="setProperty"}={}',
+    'const {method:fn="setProperty"}={method:void 0}',
+    'const [fn="setProperty"]=[,]',
+    'const [fn="setProperty"]= [undefined]',
+    'const {fn="unused"}={fn:"setProperty"}',
+  ]) {
+    page(binding + '; document.body.style[fn]("background-image", "url(/_astro/old.png)")');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  }
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+  fs.unlinkSync(path.join(dist, used.Key));
+  page(
+    '{const undefined="getPropertyValue"; const {fn="setProperty"}={fn:undefined}; document.body.style[fn]("background", "url(/_astro/old.png)")}',
+  );
+  assert.deepEqual(box.run(true), [used, unused]);
+  page('const {fn="setProperty"}=window.settings; document.body.style[fn]("background-image","url(/_astro/old.png)")');
+  assert.throws(() => box.run(true), /computed CSSOM method/);
+});
+
+test('browser-sniffable or malformed content types on bucket-only documents stop planning', t => {
+  const old = object('_astro/old.png');
+  const box = fixture(t, [old, object('campaign')]);
+  const read = box.client.readAsset;
+  box.client.readAsset = key =>
+    key === 'campaign' ? Buffer.from('<!doctype html><img src="/_astro/old.png">') : read(key);
+  for (const type of [
+    'application/unknown',
+    ' UNKNOWN/unknown ; charset=utf-8',
+    '*/*',
+    'missing-subtype',
+    'text/html, image/png',
+    'text/plain; charset=utf-8, text/html',
+  ]) {
+    box.client.contentType = key => (key === 'campaign' ? type : 'application/octet-stream');
+    for (const execute of [false, true]) assert.throws(() => box.run(execute, 'production'), /document.*campaign/);
+  }
+  assert.deepEqual(box.reports, []);
+  box.client.contentType = () => 'application/octet-stream; note="one,two"';
+  assert.deepEqual(box.run(true, 'production'), [old]);
+  assert.deepEqual(box.removed, []);
+});
+
+test('fragment references inside standalone SVG styles do not retain the drawing itself', t => {
+  const drawing = object('_astro/old.svg');
+  const paint = object('_astro/paint.svg');
+  const box = fixture(t, [drawing, paint]);
+  const read = box.client.readAsset;
+  let fill = '#ink';
+  box.client.contentType = key => (key === drawing.Key ? 'image/svg+xml' : 'application/octet-stream');
+  box.client.readAsset = key =>
+    key === drawing.Key
+      ? Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="ink"/></defs>' +
+            '<style>.line{--ink:url(#ink);stroke:var(--ink)}</style><rect class="line" style="fill:url(' +
+            fill +
+            ')"/></svg>',
+        )
+      : read(key);
+  for (const execute of [false, true]) assert.deepEqual(box.run(execute), [drawing, paint]);
+  fill = 'paint.svg#ink';
+  for (const execute of [false, true])
+    assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + paint.Key });
+  fs.writeFileSync(path.join(box.root, 'dist', paint.Key), '');
+  assert.deepEqual(box.run(true), [drawing]);
+  fs.appendFileSync(path.join(box.root, 'dist/index.html'), '<img src="/_astro/old.svg"/>');
+  assert.throws(() => box.run(true), { message: 'Incomplete dist: missing referenced asset ' + drawing.Key });
+  assert.deepEqual(box.removed, []);
+});
+
+test('symlinks in the build stop both plans before an uploaded key can be listed as stale', t => {
+  const old = object('_astro/old.png');
+  const box = fixture(t, [old]);
+  const dist = path.join(box.root, 'dist');
+  for (const [key, target, type] of [
+    [old.Key, 'app.js', 'file'],
+    ['_astro/assets', '../js', 'dir'],
+    ['_astro/missing', 'missing-target', 'file'],
+  ]) {
+    const link = path.join(dist, key);
+    fs.symlinkSync(target, link, type);
+    for (const execute of [false, true])
+      assert.throws(
+        () => box.run(execute),
+        error => /symlink/i.test(error.message) && error.message.includes(key),
+      );
+    fs.unlinkSync(link);
+  }
+  assert.deepEqual(box.reports, []);
+  assert.deepEqual(box.run(true), [old]);
+  assert.deepEqual(box.removed, []);
+});
+
 test('directly accessible HTML objects outside the release page set stop both plans', t => {
   const used = object('_astro/old.png');
   for (const [key, type] of [
