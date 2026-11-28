@@ -302,13 +302,17 @@ released.
    Literal JavaScript module imports resolve against the module
    URL. Linked and preloaded site scripts and stylesheets, including their local
    module and CSS imports, must exist in the build and match their bytes in storage, even when
-   their names are outside `_astro/`. An external script in inline SVG receives the same
+   their names are outside `_astro/`. The planner also compares every JS and CSS file
+   in the release inventory with storage, by media type or filename. When a script
+   names a same-bucket program, its verified contents are checked even for library
+   loaders such as `jQuery.getScript()`. An external script in inline SVG receives the same
    check. Its `href` takes precedence over the legacy `xlink:href`. When a script
    sets the URL of a DOM script or stylesheet link, the referenced local code
    and its imports are checked against storage. For a local helper the planner follows the
    receiver and URL at each direct call. It also checks a script or link copied with
    `cloneNode()`. A lookup by ID can return several kinds of elements. If its URL identifies
-   a verified raster image, planning continues. An unverified media type stops the plan
+   a verified raster image, planning continues. An SVG image passes the standalone
+   XML check, including its own resource references. An unverified media type stops the plan
    and identifies the key. A CSS module served as `text/css` is scanned for dependencies
    even when its URL has no file extension.
    For `<link rel="manifest">`, the planner compares the deployed web manifest with the build
@@ -357,7 +361,10 @@ released.
    complete attributes surrounded by runtime text. Image URLs and srcsets
    receive the document's base URL. A URL in a `data-*` attribute can be assigned
    later by a script, so the planner checks matching bucket keys at both the original
-   and final document bases. A `FontFace` source list is parsed as CSS in its loading
+   and final document bases. For a responsive source list such as `data-srcset`,
+   each candidate URL is checked. CSS properties in JavaScript objects, including
+   both forms of animation keyframes, are checked before returning candidates.
+   A `FontFace` source list is parsed as CSS in its loading
    context. A binary font source already contains the font bytes.
    An unresolved filename under an explicit
    `_astro/` path stops planning. HTML or URLs supplied entirely by an external
@@ -402,6 +409,13 @@ released.
    `EventSource` and `importScripts` when the filename cannot be resolved.
    Missing release metadata, an incomplete upload or a mismatch
    calls for checking and repairing the last site deploy before retrying.
+
+   Both build checks run this planner on the complete production or staging artifact
+   with an in-memory bucket, a fresh file, an expired file and a file outside the prefix.
+   This tests the release's own HTML and bundled resources. External scripts (including
+   those served by `zvenfit/v2`), runtime API responses and already-open browser tabs
+   can make additional requests. If an integration needs a particular site asset,
+   ship that key in `dist/` so the inventory protects it.
 3. Each row is an object under `_astro/` that is absent from the entire built
    tree and was last written **strictly before** the UTC cutoff. The timestamp
    and byte size let the owner check why it qualifies and reconcile the total.

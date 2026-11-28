@@ -364,7 +364,17 @@ function addModuleReferences(source, base, importMap, visitCode) {
 }
 
 // A classic script can load a site asset through Image, fetch, a worker, etc.
-function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, queueMarkup, inspectNode) {
+function addScriptLiterals(
+  refs,
+  script,
+  bases,
+  scriptUrl,
+  site,
+  deployedKeys,
+  queueMarkup,
+  visitProgramLiteral,
+  inspectNode,
+) {
   const errorBase = [...bases].find(base => base instanceof ErrorPageUrl);
   const assetBases = [...bases].filter(base => assetKey('.', base, site));
   const { origin } = script;
@@ -432,6 +442,9 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, q
       // Workers resolve fetch()/importScripts() against their own URL. A shared script can
       // run in either context; retain any actual bucket key that its literal could address.
       const fixedPath = fixed || /[?#]/.test(value);
+      if (visitProgramLiteral && fixedPath && value) {
+        for (const base of knownBase ? [knownBase] : bases) visitProgramLiteral(value, base);
+      }
       if (
         !fixedPath &&
         pathHint.endsWith('/_astro') &&
@@ -1160,6 +1173,19 @@ function scriptCache(origin, scriptStyles) {
         scriptStyles.stylesheet.add(pattern);
       }
       function collectDeclarations(node) {
+        // Web Animations and other consumers accept ordinary JS objects of CSS declarations.
+        // The object may hold a single frame or a property-indexed list of frame values.
+        if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
+          const key = ts.isComputedPropertyName(node.name)
+            ? address(node.name.expression, origin).text
+            : node.name.text;
+          const property = key?.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+          if (property && (property.startsWith('--') || css.lexer.getProperty(property))) {
+            const value = node.initializer ?? node.name;
+            for (const entry of ts.isArrayLiteralExpression(value) ? value.elements : [value])
+              addStyleValue(property, entry);
+          }
+        }
         const call = ts.isCallExpression(node);
         let method = call && resolvedMember(node.expression);
         if (
@@ -1382,6 +1408,13 @@ function scriptCache(origin, scriptStyles) {
 
 // Each document has its own import map. Follow its modules and CSS imports with
 // their actual URLs, including when the same script runs under different maps.
+function programKind(key, mediaType) {
+  if (mediaType === 'text/css') return 'css';
+  if (classicScriptTypes.has(mediaType)) return 'js';
+  if (/\.css$/i.test(key)) return 'css';
+  if (/\.m?js$/i.test(key)) return 'js';
+}
+
 function codeGraph(
   refs,
   site,
@@ -1409,7 +1442,7 @@ function codeGraph(
         if (url) visitCode(url, kind);
       }
     }
-    addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, queueMarkup, node => {
+    addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, queueMarkup, visitProgramLiteral, node => {
       const registration = registrations.get(node);
       const call = ts.isCallExpression(node) || ts.isNewExpression(node);
       const api = call && (memberName(node.expression) ?? node.expression.text);
@@ -1440,6 +1473,22 @@ function codeGraph(
       }
     });
   }
+  // An ordinary string can be handed to jQuery or any other script loader.
+  // Only an actual program in the selected bucket becomes a graph edge.
+  function visitProgramLiteral(value, base) {
+    const url = URL.parse(value, base);
+    if (!url) return;
+    let key;
+    try {
+      key = siteKey(url, url, site);
+    } catch (error) {
+      if (error instanceof URIError) return; // Ordinary JS strings need not be URL-encoded text.
+      throw error;
+    }
+    if (!deployedKeys.has(key)) return;
+    const kind = programKind(key, mediaTypes.get(key));
+    if (kind) visitCode(url, kind);
+  }
   function visitCode(url, kind, workerBase) {
     if (!['http:', 'https:'].includes(url.protocol)) {
       throw new Error('Cannot verify ' + url.protocol + ' ' + kind + ' dependency');
@@ -1455,7 +1504,8 @@ function codeGraph(
     if (kind === 'link' || kind === 'element') {
       if (mediaType === 'text/css') kind = 'css';
       else if (classicScriptTypes.has(mediaType)) kind = 'js';
-      else if (kind === 'element' && rasterTypes.has(mediaType)) return;
+      // Standalone SVG contents are checked in the XML pass before any plan is reported.
+      else if (kind === 'element' && (rasterTypes.has(mediaType) || mediaType === 'image/svg+xml')) return;
       else throw new Error('Cannot verify a dynamic link with media type ' + mediaType + ': ' + key);
     }
     if (
@@ -1506,6 +1556,30 @@ function codeGraph(
       importMap = { imports: merge(importMap.imports, next.imports), scopes };
     },
   };
+}
+
+// Collect the URL token first: commas inside it are legal (including data URLs).
+// Descriptors end at the next comma outside parentheses. The browser chooses a
+// candidate at runtime, so retain each URL irrespective of its width or density.
+function* srcsetUrls(value) {
+  let i = 0;
+  const space = /[\t\n\f\r ]/;
+  while (i < value.length) {
+    while (i < value.length && (space.test(value[i]) || value[i] === ',')) i++;
+    const start = i;
+    while (i < value.length && !space.test(value[i])) i++;
+    if (start === i) break;
+    const token = value.slice(start, i);
+    yield token.replace(/,+$/, '');
+    if (token.endsWith(',')) continue;
+    let inParens = false;
+    while (i < value.length) {
+      const ch = value[i++];
+      if (ch === ',' && !inParens) break;
+      if (ch === '(') inParens = true;
+      if (ch === ')') inParens = false;
+    }
+  }
 }
 
 function addReferences(
@@ -1692,13 +1766,16 @@ function addReferences(
         scanCss(value, 'value', base, graph.visitCode);
         if (base !== finalBase) scanCss(value, 'value', finalBase, graph.visitCode);
       } else if (name === 'srcset' || name === 'imagesrcset') {
-        // A candidate starts at the beginning or after a separator. Commas
-        // inside its URL are legal; trailing commas delimit descriptorless URLs.
-        for (const match of value.matchAll(/(?:^|(?<=,))\s*([^,\s]\S*)/g)) addUrl(match[1].replace(/,+$/, ''));
+        for (const url of srcsetUrls(value)) addUrl(url);
       } else {
         if (name.startsWith('data-')) {
           addPossibleAsset(refs, value, base, site, deployedKeys);
           if (base !== finalBase) addPossibleAsset(refs, value, finalBase, site, deployedKeys);
+          for (const url of srcsetUrls(value)) {
+            if (url === value) continue;
+            addPossibleAsset(refs, url, base, site, deployedKeys);
+            if (base !== finalBase) addPossibleAsset(refs, url, finalBase, site, deployedKeys);
+          }
         }
         scan(value, addUrl);
       }
@@ -1940,8 +2017,9 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     if (key.startsWith(config.prefix) && !deployedKeys.has(key))
       throw new Error(`Incomplete deployment: missing bucket object ${key}`);
     const fileUrl = new URL(key, site.siteUrl);
-    if (/\.m?js$/i.test(key)) {
-      const source = fs.readFileSync(path.join(dist, key), 'utf8');
+    const kind = programKind(key, mediaTypes.get(key));
+    if (kind === 'js') {
+      const source = readVerifiedText(key);
       if (!importedFiles.has(key)) addModuleReferences(source, fileUrl, {}, fallback.visitCode);
       // The graph already recorded the actual document bases of loaded scripts.
       for (const origin of origins) {
@@ -1957,8 +2035,8 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
           },
         );
       }
-    } else if (/\.css$/i.test(key)) {
-      scanCss(fs.readFileSync(path.join(dist, key), 'utf8'), 'stylesheet', fileUrl, fallback.visitCode);
+    } else if (kind === 'css') {
+      scanCss(readVerifiedText(key), 'stylesheet', fileUrl, fallback.visitCode);
     }
   }
   for (const { value, base, partial } of pendingMarkup) {

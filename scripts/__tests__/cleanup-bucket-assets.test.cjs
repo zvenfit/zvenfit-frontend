@@ -375,6 +375,115 @@ test('lazy image data URLs resolve relative to the document at the time of the D
   assert.deepEqual(box.run(true), [unused]);
 });
 
+test('lazy responsive images protect each candidate before and after a base change', t => {
+  const one = object('_astro/hero.png');
+  const two = object('_astro/hero,large.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [one, two, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = (list, base = '') =>
+    fs.writeFileSync(
+      path.join(dist, 'index.html'),
+      html +
+        '<img data-srcset="' +
+        list +
+        '">' +
+        base +
+        '<script>const i=document.querySelector("img");i.srcset=i.dataset.srcset</script>',
+    );
+  for (const [list, base] of [
+    ['_astro/hero.png 1x,  _astro/hero,large.png 2x'],
+    ['hero.png 400w, hero,large.png 800w', '<base href="/_astro/">'],
+  ]) {
+    page(list, base);
+    for (const key of [one.Key, two.Key]) {
+      for (const execute of [false, true])
+        assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + key });
+      fs.writeFileSync(path.join(dist, key), '');
+    }
+    assert.deepEqual(box.run(true), [unused]);
+    for (const key of [one.Key, two.Key]) fs.unlinkSync(path.join(dist, key));
+  }
+  page('https://outside.invalid/_astro/hero.png 1x, https://outside.invalid/_astro/hero,large.png 2x');
+  assert.deepEqual(
+    box.run(),
+    [one, two, unused].sort((a, b) => a.Key.localeCompare(b.Key, 'en')),
+  );
+  assert.deepEqual(box.removed, []);
+});
+
+test('the live program inventory protects files loaded through jQuery and other loaders', t => {
+  const used = object('_astro/campaign.png');
+  const unused = object('_astro/unused.png');
+  const distKey = 'js/campaign.js';
+  const box = fixture(t, [used, unused, object(distKey), object('js/unreferenced.js')]);
+  const dist = path.join(box.root, 'dist');
+  const live = 'new Image().src="/_astro/campaign.png"';
+  const read = box.client.readAsset;
+  box.client.readAsset = key => (key === distKey ? Buffer.from(live) : read(key));
+  for (const loader of ['jQuery.getScript("/js/campaign.js")', 'loadCampaign("/js/campaign.js")']) {
+    fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + loader + '</script>');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + distKey });
+    fs.writeFileSync(path.join(dist, distKey), '');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), /Live code differs from dist: js\/campaign\.js/);
+    fs.writeFileSync(path.join(dist, distKey), live);
+    assert.throws(() => box.run(), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+    fs.writeFileSync(path.join(dist, used.Key), '');
+    assert.deepEqual(box.run(true), [unused]);
+    fs.unlinkSync(path.join(dist, distKey));
+    fs.unlinkSync(path.join(dist, used.Key));
+  }
+  assert.deepEqual(box.removed, []);
+});
+
+test('CSS properties in keyframes protect URLs independently of the animation API', t => {
+  const used = object('_astro/motion.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const value = '"url(/_astro/motion.png)"';
+  for (const js of [
+    'document.body.animate([{backgroundImage:' + value + '}],1000)',
+    'const frames={backgroundImage:["none",' + value + ']};new KeyframeEffect(document.body,frames,1000)',
+    'const frame={maskImage:' + value + '};playCustomAnimation([frame])',
+  ]) {
+    fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + js + '</script>');
+    for (const execute of [false, true])
+      assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+    fs.writeFileSync(path.join(dist, used.Key), '');
+    assert.deepEqual(box.run(true), [unused]);
+    fs.unlinkSync(path.join(dist, used.Key));
+  }
+  assert.deepEqual(box.removed, []);
+});
+
+test('a dynamic SVG image is verified by the standalone XML dependency check', t => {
+  const used = object('_astro/part.png');
+  const unused = object('_astro/unused.png');
+  const key = 'logo.svg';
+  const box = fixture(t, [used, unused, object(key)]);
+  const dist = path.join(box.root, 'dist');
+  box.client.contentType = k => (k === key ? 'image/svg+xml' : 'application/octet-stream');
+  const svg = body =>
+    fs.writeFileSync(path.join(dist, key), '<svg xmlns="http://www.w3.org/2000/svg">' + body + '</svg>');
+  fs.writeFileSync(
+    path.join(dist, 'index.html'),
+    html + '<img id="hero"><script>document.getElementById("hero").src="/logo.svg"</script>',
+  );
+  svg('<path d="M0 0"/>');
+  for (const execute of [false, true]) assert.deepEqual(box.run(execute), [used, unused]);
+  svg('<image href="/_astro/part.png"/>');
+  for (const execute of [false, true])
+    assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  assert.deepEqual(box.run(true), [unused]);
+  svg('<script/>');
+  assert.throws(() => box.run(true), /Cannot verify XML document/);
+  assert.deepEqual(box.removed, []);
+});
+
 test('FontFace parses its CSS source list including local names and URL fallbacks', t => {
   const used = object('_astro/brand.woff2');
   const unused = object('_astro/unused.woff2');
@@ -1776,7 +1885,8 @@ test('parser-loaded code uses the base in force at each tag', t => {
   fs.writeFileSync(path.join(dist, old.Key), '');
   assert.deepEqual(box.run(true), []);
   assert.ok(seen.has('early.js') && seen.has('later/after.css'));
-  assert.equal(seen.has('later/early.js'), false);
+  // The unlinked file is also verified by the release inventory, after the parser-loaded entries.
+  assert.ok([...seen].indexOf('later/early.js') > [...seen].indexOf('later/after.css'));
 });
 test('navigation before a late base also protects the destination after parsing', t => {
   const used = object('_astro/document.pdf');
@@ -2689,9 +2799,7 @@ test('the CLI only reads and the dispatch step deletes exactly the verified cand
       () => 'head-object',
     ),
     ...Object.keys(runtime).map(() => 'get-object'),
-    'get-object',
-    'get-object',
-    'get-object',
+    ...['404.html', 'index.html', '_astro/app.js', '_astro/live.css'].map(() => 'get-object'),
   ]);
   assert.match(fs.readFileSync(summary, 'utf8'), /<code>_astro\/stale\.js<\/code>/);
 
