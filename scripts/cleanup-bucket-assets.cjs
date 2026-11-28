@@ -363,11 +363,19 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, q
       script.address(node, origin).fixed
     )
       return;
-    if (dynamic || addition || ts.isStringLiteralLike(node) || urlArgs?.[0] === argument) {
+    const method = ts.isCallExpression(node) && memberName(node.expression);
+    if (
+      dynamic ||
+      addition ||
+      method === 'join' ||
+      method === 'concat' ||
+      ts.isStringLiteralLike(node) ||
+      urlArgs?.[0] === argument
+    ) {
       if (urlArgs?.[1] === argument) return; // A base URL need not itself identify a file.
       const { text: value, fixed } = script.address(node, origin);
       const markup = fixed ? value : dynamic || addition ? script.markupPattern(node) : '';
-      if (/<[a-z][\w:-]*(?:\s[^<>]*)?\/?>/i.test(markup) && !urlArgs) {
+      if (/<[a-z][\w:-]*(?=[\s/>])/i.test(markup) && !urlArgs) {
         for (const base of bases) {
           queueMarkup(markup, base, !fixed);
           // A key may itself contain markup-like characters.
@@ -471,19 +479,44 @@ function constantInitializer(declaration) {
     return declaration.initializer;
 }
 
+// Destructuring a fresh literal copies its property into the lexical const binding.
+function destructuredInitializer(binding) {
+  if (!binding || !ts.isBindingElement(binding) || binding.dotDotDotToken) return;
+  const pattern = binding.parent;
+  const declaration = pattern.parent;
+  if (!ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) return;
+  const source = declaration.initializer;
+  if (!source) return;
+  if (
+    ts.isArrayBindingPattern(pattern) &&
+    ts.isArrayLiteralExpression(source) &&
+    !source.elements.some(ts.isSpreadElement)
+  )
+    return source.elements[pattern.elements.indexOf(binding)];
+  const name = (binding.propertyName ?? binding.name).text;
+  if (
+    !name ||
+    !ts.isObjectBindingPattern(pattern) ||
+    !ts.isObjectLiteralExpression(source) ||
+    !source.properties.every(prop => ts.isPropertyAssignment(prop) && !ts.isComputedPropertyName(prop.name))
+  )
+    return;
+  return source.properties.findLast(prop => prop.name.text === name)?.initializer;
+}
+
 // Root-relative paths need only the page's origin, even when its pathname is unknown.
 function rootedAtLocation(value, base) {
   return /^[\/\\]/.test(value) && /^(?:(?:window|self|globalThis)\.)?location\.href$/.test(base.getText());
 }
 
 // Return the fixed portion of a request before its first runtime substitution.
-function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase) {
+function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, onlyJoined) {
   const constants = new Map();
   const unknown = { text: '', fixed: false };
   function address(node, origin) {
     if (ts.isIdentifier(node)) {
       const declaration = bindingOf(node);
-      let init = constantInitializer(declaration);
+      let init = constantInitializer(declaration) ?? destructuredInitializer(declaration);
       if (!init) return unknown;
       while (ts.isParenthesizedExpression(init)) init = init.expression;
       // const keeps the binding stable, but a URL object can be changed by any alias.
@@ -496,6 +529,26 @@ function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase) {
         values.set(declaration, address(init, origin));
       }
       return values.get(declaration);
+    }
+    if (ts.isCallExpression(node)) {
+      const method = memberName(node.expression);
+      const receiver = node.expression.expression;
+      if (method === 'concat') {
+        const pieces = [receiver, ...node.arguments].map(part => address(part, origin));
+        if (pieces.every(part => part.fixed)) return { text: pieces.map(part => part.text).join(''), fixed: true };
+      } else if (method === 'join' && node.arguments.length <= 1) {
+        let array = receiver;
+        if (ts.isIdentifier(array)) {
+          const declaration = bindingOf(array);
+          array = declaration && onlyJoined(declaration) ? constantInitializer(declaration) : undefined;
+        }
+        if (array && ts.isArrayLiteralExpression(array)) {
+          const pieces = array.elements.map(part => address(part, origin));
+          const separator = node.arguments.length ? address(node.arguments[0], origin) : { text: ',', fixed: true };
+          if (separator.fixed && pieces.every(part => part.fixed))
+            return { text: pieces.map(part => part.text).join(separator.text), fixed: true };
+        }
+      }
     }
     const args = urlConstructorArguments(node);
     if (args?.length) {
@@ -687,7 +740,17 @@ function scriptCache(origin, scriptStyles) {
       const getChecker = () => (checker ??= scriptChecker(tree));
       const bindingOf = node => getChecker().getSymbolAtLocation(node)?.valueDeclaration;
       const urlBaseBindings = new Map();
-      const address = scriptAddressResolver(bindingOf, onlyUsedAsUrlBase);
+      const address = scriptAddressResolver(bindingOf, onlyUsedAsUrlBase, declaration =>
+        everyUse(declaration, ref => {
+          const member = ref.parent;
+          return (
+            memberName(member) === 'join' &&
+            member.expression === ref &&
+            ts.isCallExpression(member.parent) &&
+            member.parent.expression === member
+          );
+        }),
+      );
       const patterns = new Map();
       function markupPattern(node) {
         if (!patterns.has(node)) {
@@ -814,7 +877,35 @@ function scriptCache(origin, scriptStyles) {
       }
       function collectDeclarations(node) {
         const call = ts.isCallExpression(node);
-        const method = call && resolvedMember(node.expression);
+        let method = call && resolvedMember(node.expression);
+        if (call && method === undefined && ts.isElementAccessExpression(node.expression)) {
+          const type = getChecker().getTypeAtLocation(node.expression.argumentExpression);
+          const names = (type.isUnion() ? type.types : [type])
+            .filter(part => part.isStringLiteral())
+            .map(part => part.value);
+          if (names.length && names.every(name => ['replace', 'replaceSync', 'insertRule'].includes(name)))
+            method = 'insertRule'; // each can consume a complete CSS rule
+          else if (names.some(name => ['setProperty', 'insertRule', 'replaceSync'].includes(name)))
+            throw new Error('Cannot verify a computed CSSOM method');
+        }
+        // Complete stylesheet strings can reach <style> or a constructed sheet through
+        // an alias, a DOM query, a text node, or a choice of CSSOM methods.
+        if (
+          ts.isStringLiteralLike(node) ||
+          ts.isTemplateExpression(node) ||
+          (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
+          method === 'join' ||
+          method === 'concat'
+        ) {
+          const value = address(node, origin);
+          if (
+            value.fixed &&
+            /[{@]/.test(value.text) &&
+            !/^\s*</.test(value.text) &&
+            (hasCssResourceToken(value.text, false) || /^\s*@import\b/i.test(value.text))
+          )
+            scriptStyles.stylesheet.add(value.text);
+        }
         if (
           ts.isNewExpression(node) &&
           node.arguments?.length &&
@@ -1437,17 +1528,24 @@ function planCleanup({ config, client, dist, sha, now = Date.now(), report }) {
     addReferences(builtRefs, fragment, base, review, true, partial);
   }
   for (const [key, contentType] of xmlDocuments) {
-    const fileUrl = new URL('/' + key.split('/').map(encodeURIComponent).join('/'), site.siteUrl);
+    const encoded = key.split('/').map(encodeURIComponent).join('/');
+    const bases = [
+      new URL('/' + encoded, site.siteUrl),
+      new URL('/' + site.s3Bucket + '/' + encoded, 'https://storage.yandexcloud.net'),
+    ];
     checkXmlDocument(client.readAsset(key), contentType, key, {
       reference(value) {
-        if (!['http:', 'https:'].includes(new URL(value, fileUrl).protocol))
-          throw new Error('Cannot verify XML document ' + key + ': embedded URL');
-        addAssetUrl(builtRefs, value, fileUrl, site);
+        for (const base of bases) {
+          if (!['http:', 'https:'].includes(new URL(value, base).protocol))
+            throw new Error('Cannot verify XML document ' + key + ': embedded URL');
+          addAssetUrl(builtRefs, value, base, site);
+        }
       },
       style(value, context) {
-        scanCss(value, context, fileUrl, () => {
-          throw new Error('Cannot verify XML document ' + key + ': CSS import');
-        });
+        for (const base of bases)
+          scanCss(value, context, base, () => {
+            throw new Error('Cannot verify XML document ' + key + ': CSS import');
+          });
       },
     });
   }

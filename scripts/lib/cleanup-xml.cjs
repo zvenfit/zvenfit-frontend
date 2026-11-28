@@ -28,6 +28,7 @@ function checkXmlDocument(bytes, contentType, key, { reference, style }) {
   const parser = sax.parser(true, { xmlns: true, strictEntities: true });
   let namespace;
   let css;
+  let location;
   parser.onerror = () => fail('invalid XML');
   parser.ondoctype = () => fail('DOCTYPE');
   parser.onprocessinginstruction = ({ name, body }) => {
@@ -41,6 +42,8 @@ function checkXmlDocument(bytes, contentType, key, { reference, style }) {
     }
     if (tag.uri !== namespace) fail('foreign element');
     if (namespace === SITEMAP) {
+      if (location !== undefined) fail('nested sitemap location');
+      if (tag.local === 'loc') location = '';
       if (!['urlset', 'url', 'loc', 'lastmod', 'changefreq', 'priority'].includes(tag.local)) fail(tag.name);
     } else {
       if (!drawingElements.has(tag.local) || css !== undefined) fail(tag.name);
@@ -63,8 +66,13 @@ function checkXmlDocument(bytes, contentType, key, { reference, style }) {
   };
   parser.oncdata = parser.ontext = text => {
     if (css !== undefined) css += text;
+    if (location !== undefined) location += text;
   };
   parser.onclosetag = () => {
+    if (location !== undefined) {
+      reference(location.trim());
+      location = undefined;
+    }
     if (css !== undefined) {
       style(css, 'stylesheet');
       css = undefined;
