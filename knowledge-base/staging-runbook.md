@@ -325,12 +325,14 @@ released.
    The planner also reads literal site asset URLs in inline and emitted
    JavaScript, including inline classic scripts with legacy JavaScript MIME types.
    A filename passed to `new URL()` through a named constant resolves against its
-   explicit base. For concatenations and template literals it follows named string
+   explicit base, including a statically resolved URL object. An unknown explicit base
+   stops planning for a relative filename. For concatenations and template literals it follows named string
    constants in the same script, using their lexical scope. Static CSS values
    written by `style.setProperty()`, inline style assignments and
    `setAttribute("style", …)` are checked against document and stylesheet URLs,
    including values that flow through a CSS custom property. Direct `element.style`
-   assignments and rules added with `insertRule()` receive the same resource check.
+   assignments, declarations appended through `cssText +=` and rules added with
+   `insertRule()` receive the same resource check.
    A computed whole style or inserted rule that cannot be resolved stops planning. For assignments such as
    `style.backgroundImage`, the planner checks the CSS value even when the receiver
    has an unknown type or a plain-object fallback. It excludes a local empty data

@@ -352,6 +352,14 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, i
     const argument = enclosingArgument(node);
     const parent = argument.parent;
     const urlArgs = urlConstructorArguments(parent);
+    // Constructing a base does not fetch its path (which may be just a directory).
+    if (
+      urlConstructorArguments(node) &&
+      (urlArgs?.[1] === argument ||
+        (ts.isVariableDeclaration(parent) && parent.initializer === argument && script.onlyUsedAsUrlBase(parent))) &&
+      script.address(node, origin).fixed
+    )
+      return;
     if (dynamic || addition || ts.isStringLiteralLike(node) || urlArgs?.[0] === argument) {
       if (urlArgs?.[1] === argument) return; // A base URL need not itself identify a file.
       const { text: value, fixed } = script.address(node, origin);
@@ -372,6 +380,9 @@ function addScriptLiterals(refs, script, bases, scriptUrl, site, deployedKeys, i
           ts.isMetaProperty(baseArg.expression)
         )
           knownBase = scriptUrl;
+        if (!knownBase && rootedAtLocation(value, baseArg)) knownBase = origin;
+        if (!knownBase && fixed && !URL.canParse(value))
+          throw new Error('Cannot verify the explicit URL base for ' + value);
       }
       const pathHint = value.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
       // Ordinary relative URLs use the document base. Check all possible pages of a shared script.
@@ -446,15 +457,23 @@ function constantInitializer(declaration) {
     return declaration.initializer;
 }
 
+// Root-relative paths need only the page's origin, even when its pathname is unknown.
+function rootedAtLocation(value, base) {
+  return /^[\/\\]/.test(value) && /^(?:(?:window|self|globalThis)\.)?location\.href$/.test(base.getText());
+}
+
 // Return the fixed portion of a request before its first runtime substitution.
-function scriptAddressResolver(bindingOf) {
+function scriptAddressResolver(bindingOf, onlyUsedAsUrlBase) {
   const constants = new Map();
   const unknown = { text: '', fixed: false };
   function address(node, origin) {
     if (ts.isIdentifier(node)) {
       const declaration = bindingOf(node);
-      const init = constantInitializer(declaration);
+      let init = constantInitializer(declaration);
       if (!init) return unknown;
+      while (ts.isParenthesizedExpression(init)) init = init.expression;
+      // const keeps the binding stable, but a URL object can be changed by any alias.
+      if (urlConstructorArguments(init) && !onlyUsedAsUrlBase(declaration)) return unknown;
       if (!constants.has(origin)) constants.set(origin, new Map());
       const values = constants.get(origin);
       if (!values.has(declaration)) {
@@ -463,6 +482,20 @@ function scriptAddressResolver(bindingOf) {
         values.set(declaration, address(init, origin));
       }
       return values.get(declaration);
+    }
+    const args = urlConstructorArguments(node);
+    if (args?.length) {
+      const input = address(args[0], origin);
+      if (!input.fixed) return unknown;
+      let base;
+      if (args[1]) {
+        const relativeTo = address(args[1], origin);
+        if (relativeTo.fixed) base = relativeTo.text;
+        else if (rootedAtLocation(input.text, args[1])) base = origin;
+        else return unknown;
+      }
+      const url = URL.parse(input.text, base);
+      return url ? { text: url.href, fixed: true } : unknown;
     }
     if (ts.isStringLiteralLike(node)) return { text: node.text, fixed: true };
     if (
@@ -636,7 +669,8 @@ function scriptCache(origin, scriptStyles) {
       let checker;
       const getChecker = () => (checker ??= scriptChecker(tree));
       const bindingOf = node => getChecker().getSymbolAtLocation(node)?.valueDeclaration;
-      const address = scriptAddressResolver(bindingOf);
+      const urlBaseBindings = new Map();
+      const address = scriptAddressResolver(bindingOf, onlyUsedAsUrlBase);
       function everyUse(declaration, accepts) {
         let used = false;
         let valid = true;
@@ -655,6 +689,17 @@ function scriptCache(origin, scriptStyles) {
         }
         inspect(tree);
         return used && valid;
+      }
+
+      function onlyUsedAsUrlBase(declaration) {
+        if (!urlBaseBindings.has(declaration)) {
+          urlBaseBindings.set(
+            declaration,
+            Boolean(constantInitializer(declaration)) &&
+              everyUse(declaration, ref => urlConstructorArguments(ref.parent)?.[1] === ref),
+          );
+        }
+        return urlBaseBindings.get(declaration);
       }
 
       // A DOM style and an ordinary object can both have inferred type {}. Exclude
@@ -742,16 +787,20 @@ function scriptCache(origin, scriptStyles) {
           addStyleValue('cssText', node.arguments[1]);
         } else if (
           ts.isBinaryExpression(node) &&
-          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-          (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left))
+          (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left)) &&
+          (node.operatorToken.kind === ts.SyntaxKind.EqualsToken ||
+            (node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken && memberName(node.left) === 'cssText'))
         ) {
           const member = memberName(node.left);
           const property =
             member === 'cssText' ? member : member?.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
           const receiver = node.left.expression;
           // A write to a CSS property can target a style object regardless of its inferred type.
-          if (member === 'style' && !isLocalDataObject(receiver)) {
-            // ElementCSSInlineStyle forwards a direct assignment to style.cssText.
+          if (
+            (member === 'style' || node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) &&
+            !isLocalDataObject(receiver)
+          ) {
+            // A direct .style write forwards to cssText. Appending to serialized cssText adds declarations.
             const value = address(node.right, origin);
             if (!value.fixed) throw new Error('Cannot verify a computed CSSOM style');
             scriptStyles.declarationList.add(value.text);
@@ -786,6 +835,7 @@ function scriptCache(origin, scriptStyles) {
         tree,
         address,
         onlyUsedInComposition,
+        onlyUsedAsUrlBase,
         registrations() {
           if (targets) return targets;
           targets = new Map();

@@ -500,6 +500,23 @@ test('direct inline style assignments and inserted rules preserve their asset UR
   assert.deepEqual(box.removed, []);
 });
 
+test('appending to cssText checks the appended declarations before planning', t => {
+  const used = object('_astro/old.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = source => fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + source + '</script>');
+  page('document.body.style.cssText += ";background:url(/_astro/old.png)"');
+  for (const execute of [false, true])
+    assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+  page('document.body.style.cssText += window.declarations');
+  for (const execute of [false, true]) assert.throws(() => box.run(execute), /computed CSSOM/);
+  assert.deepEqual(box.reports, []);
+  fs.writeFileSync(path.join(dist, used.Key), '');
+  page('const extra="background:url(/_astro/old.png)"; document.body.style.cssText += extra');
+  assert.deepEqual(box.run(true), [unused]);
+});
+
 test('unresolved CSSOM choices check resources in named constant branches', t => {
   const used = object('_astro/old.png');
   const box = fixture(t, [used]);
@@ -811,6 +828,42 @@ test('new URL resolves named filenames against the explicit base at the call sit
   assert.deepEqual(box.reports, []);
   page('const file="old.png"; new Image().src=new URL(file,"https://outside.invalid/_astro/").href');
   assert.deepEqual(box.run(true), [used]);
+  assert.deepEqual(box.removed, []);
+});
+
+test('a URL object used as the constructor base resolves its filename at the consuming call', t => {
+  const used = object('_astro/old.png');
+  const unused = object('_astro/unused.png');
+  const box = fixture(t, [used, unused]);
+  const dist = path.join(box.root, 'dist');
+  const page = source => fs.writeFileSync(path.join(dist, 'index.html'), html + '<script>' + source + '</script>');
+  for (const base of [
+    'new URL("/_astro/app.js",location.href)',
+    'new URL("/_astro/",window.location.origin)',
+    'new URL("https://staging.zvenfit.ru/_astro/")',
+  ]) {
+    for (const source of [
+      'const file="old.png"; new Image().src=new URL(file,' + base + ').href',
+      'const dir=' + base + '; const file="old.png"; new Image().src=new URL(file,dir).href',
+    ]) {
+      page(source);
+      for (const execute of [false, true])
+        assert.throws(() => box.run(execute), { message: 'Incomplete dist: missing referenced asset ' + used.Key });
+      fs.writeFileSync(path.join(dist, used.Key), '');
+      assert.deepEqual(box.run(true), [unused]);
+      fs.unlinkSync(path.join(dist, used.Key));
+    }
+  }
+  page('const file="old.png"; new Image().src=new URL(file,new URL("https://external.invalid/_astro/")).href');
+  assert.deepEqual(box.run(true), [used, unused]);
+  for (const source of [
+    'const file="old.png"; new Image().src=new URL(file,chooseBase()).href',
+    'const file="/zvenfit-frontend-staging/_astro/old.png"; new Image().src=new URL(file,chooseBase()).href',
+    'const dir=(new URL("https://external.invalid/")); configure(dir); new Image().src=new URL("old.png",dir).href',
+  ]) {
+    page(source);
+    for (const execute of [false, true]) assert.throws(() => box.run(execute), /Cannot verify.*base/);
+  }
   assert.deepEqual(box.removed, []);
 });
 
