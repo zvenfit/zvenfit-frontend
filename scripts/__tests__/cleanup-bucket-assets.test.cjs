@@ -2341,6 +2341,18 @@ test('an empty bucket cannot pass the live HTML guard', t => {
   assert.deepEqual(box.removed, []);
 });
 
+test('S3 release metadata accepts case-insensitive field names and preserves their values', () => {
+  const metadata = { 'Deployed-Sha': release.sha, 'Asset-Version': 'Release-176', 'Runtime-Config-Sha256': digest };
+  assert.deepEqual(deployment(metadata), { ...release, version: 'Release-176' });
+  assert.deepEqual(deployment({ 'DEPLOYED-SHA': release.sha, 'asset-VERSION': '176' }), {
+    sha: release.sha,
+    version: '176',
+    digest: undefined,
+  });
+  assert.throws(() => deployment({ ...metadata, 'Runtime-Config-Sha256': 'invalid' }), /Invalid runtime config digest/);
+  assert.throws(() => deployment({ ...metadata, 'deployed-sha': 'b'.repeat(40) }), /Conflicting release metadata/);
+});
+
 test('unknown release, different checkout and mixed HTML deployments fail closed', t => {
   assert.throws(() => deployment({}), /release metadata/);
   const box = fixture(t, [object('_astro/old.js')]);
@@ -2681,7 +2693,8 @@ function dispatchFixture(t, extra = [object('_astro/stale.js')]) {
     path.join(root, 'metadata'),
     JSON.stringify({
       ContentType: 'application/octet-stream',
-      Metadata: { 'deployed-sha': sha, 'asset-version': '175', 'runtime-config-sha256': digest },
+      // Yandex Object Storage returns this casing to AWS CLI for HeadObject and GetObject.
+      Metadata: { 'Deployed-Sha': sha, 'Asset-Version': '175', 'Runtime-Config-Sha256': digest },
     }),
   );
   fs.writeFileSync(
@@ -2796,7 +2809,7 @@ test('the rebuild reads the deployed values of all four inputs after rotation', 
   assert.throws(rebuild, /configs differ from the release metadata/);
   // Old SHA/version-only stamps can still reconstruct a dry-run, including an empty maps key.
   const stamp = JSON.parse(fs.readFileSync(metadata));
-  delete stamp.Metadata['runtime-config-sha256'];
+  delete stamp.Metadata['Runtime-Config-Sha256'];
   fs.writeFileSync(metadata, JSON.stringify(stamp));
   assert.deepEqual(rebuild(), { ...expected, Y_MAPS_API_KEY: '' });
   fs.writeFileSync(path.join(root, 'dist/js/traffic-config.js'), 'window.ZVENFIT_TRAFFIC_API = getUrl();\n');
