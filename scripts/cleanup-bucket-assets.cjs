@@ -78,12 +78,17 @@ function options(env) {
 }
 
 function deployment(metadata) {
-  const sha = metadata?.['deployed-sha'];
-  const version = metadata?.['asset-version'];
+  const fields = { 'deployed-sha': undefined, 'asset-version': undefined, 'runtime-config-sha256': undefined };
+  for (const [key, value] of Object.entries(metadata ?? {})) {
+    const name = key.toLowerCase();
+    if (!Object.hasOwn(fields, name)) continue;
+    if (fields[name] !== undefined && fields[name] !== value) throw new Error(`Conflicting release metadata: ${name}`);
+    fields[name] = value;
+  }
+  const { 'deployed-sha': sha, 'asset-version': version, 'runtime-config-sha256': digest } = fields;
   if (!/^[0-9a-f]{40}$/.test(sha ?? '') || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(version ?? '')) {
     throw new Error('Missing or invalid release metadata on live HTML. Check the last site deployment.');
   }
-  const digest = metadata['runtime-config-sha256'];
   if (digest !== undefined && !/^[0-9a-f]{64}$/.test(digest)) throw new Error('Invalid runtime config digest');
   return { sha, version, digest };
 }
