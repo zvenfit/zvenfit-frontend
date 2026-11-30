@@ -58,13 +58,18 @@ is the project entry point and intentionally does not duplicate every selector.
 
 - Open `https://monium.yandex.cloud/projects/folder__b1ge1e4iopttj79hfdfm/logs`.
 - `project` alone is not an executable raw-log query in Monium. Add the required
-  `service=default` label and run the query.
-- Then isolate this project with `meta.application=zvenfit-frontend` and
-  `meta.environment=production`; add `meta.service`, `resource_id`, `meta.event`,
-  or `level` only when narrowing an incident.
+  `service="__serverless-functions__"` label and run the query. For
+  27.10–26.11.2026 there are no records in `service=default` (Monium shows no
+  earlier data); application fields
+  (`application`, `environment`, `service`, `event`) are one JSON string in
+  `meta.json_payload`. See the ready selectors in
+  [monitoring-operations](../docs/monitoring-operations.md#готовые-селекторы-raw-logs).
+- Narrow by `resource_id`, `message`, `level`, `source` or a substring of
+  `meta.json_payload` only when narrowing an incident.
 - If the UI still says “select service”, the query has not run. If a complete
-  query ran and the table is empty, expand the time range up to the 14-day
-  raw-log retention window.
+  query ran and the table is empty, expand the time range up to the raw-log
+  retention window (documented as 14 days; on 30.11.2026 data from 27.10 was
+  visible, so the window needs re-checking).
 
 ### Quick access
 

@@ -13,7 +13,7 @@ ZvenFit. Техническое устройство метрик и ручна�
 | --- | --- |
 | Product scope | `application=zvenfit-frontend`, `environment=production`; ZvenFit Estetika использует другой application namespace |
 | Именование | Глобальные alerts, log metrics и channels получают `ZvenFit · <смысл>`; заголовки графиков внутри dashboard не повторяют `ZvenFit` |
-| Компоненты и функции | `service`/`meta.service` определяет компонент, `resource_id` — конкретную функцию |
+| Компоненты и функции | `service`/`meta.service` определяет компонент, `resource_id` — конкретную функцию. В сырых логах `__serverless-functions__` компонент лежит в `meta.json_payload`, см. [готовые селекторы](#готовые-селекторы-raw-logs) |
 | Event counts | Дискретные события считаются log-derived metrics |
 | Direct metrics | OTLP используется для диагностического heartbeat и состояния Telegram-очереди; direct series ограничивается полным набором `application`, `environment`, `component`, `resource_id`; весь цикл экспорта ограничен единым бюджетом до `5s` с отменой HTTP/HTTPS — см. диагностику ниже |
 | Platform signals | Runtime errors, throttling, queue, inflight, memory и duration берутся из managed Cloud Functions metrics |
@@ -66,15 +66,18 @@ reusable deploy workflow передаёт их явно. Изменение sele
 | Куда настроена доставка | [Notification methods](https://monium.yandex.cloud/projects/folder__b1ge1e4iopttj79hfdfm/notification-methods) |
 
 Production channels: `ZvenFit · production · Telegram` и
-`ZvenFit · production · Email`. Raw logs хранятся 14 дней. Для более старого
-инцидента сначала используются alert history, notification feed и metric series.
+`ZvenFit · production · Email`. Raw logs хранятся 14 дней (30.11.2026 в
+`__serverless-functions__` были видны данные с 27.10, срок нужно перепроверить).
+Для более старого инцидента сначала используются alert history, notification feed
+и metric series.
 
 Если раздел Logs открыт только с `project=folder__b1ge1e4iopttj79hfdfm`,
 Monium не выполняет запрос и показывает пустой экран: для raw logs обязательна
-метка `service`. Сначала добавь `service=default` и выполни запрос, затем сузь
-результат по `meta.application`, `meta.environment`, `meta.service`,
-`resource_id`, `meta.event` или `level`. Пустая таблица после выполненного
-полного селектора уже означает отсутствие подходящих записей в выбранном окне.
+метка `service`. Сначала добавь `service="__serverless-functions__"` и выполни
+запрос, затем сузь результат по `resource_id`, `message`, `level`, `source` или
+подстроке в `meta.json_payload` (см. [готовые селекторы](#готовые-селекторы-raw-logs)).
+Пустая таблица после выполненного полного селектора уже означает отсутствие
+подходящих записей в выбранном окне.
 
 ## Desired-state drift
 
@@ -111,45 +114,72 @@ Monium может перегенерировать внутренние UUID э�
 
 ## Готовые селекторы raw logs
 
-Все production-события ZvenFit:
+Логи функций приходят в Monium в `service="__serverless-functions__"`: записи
+приложения (Pino) — с меткой `source="user"`, платформенные START/END/REPORT и
+ошибки среды выполнения — с `source="system"`. В `service="default"` за
+27.10–26.11.2026 записей нет, более ранних данных Monium не показывает. Рабочие
+логи приложения в новом сервисе есть с 24.11.2026 16:31 МСК
+([#118](https://github.com/zvenfit/zvenfit-frontend/issues/118)). Поля приложения
+(`application`, `environment`, `service`, `event`, `error_code` и другие) лежат
+одной JSON-строкой в `meta.json_payload`: отдельных `meta.application`,
+`meta.service` и `meta.event` нет, поэтому компонент выбирается подстрокой
+(`=*"…"`) или меткой `resource_id`; в сырых логах это облачный ID функции,
+а не имя из таблицы Taxonomy. Имя события приходит в `message`. Селекторы
+компонентов ниже окружение не фильтруют: для строгого отбора production
+добавляется `resource_id` production-функции.
+
+Метрики по логам и селекторы в [`monitoring.md`](monitoring.md) и
+[`scripts/monitoring.config.json`](../scripts/monitoring.config.json) пока читают
+`service="default"` и `meta.*`, поэтому их агрегаты пусты. Селекторы ниже
+предназначены для ручного поиска и не меняют desired state агрегатов.
+
+Все события приложения ZvenFit (окружение не отфильтровано):
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", meta.json_payload=*"zvenfit-frontend"}
 ```
 
 Приём заявок и Telegram:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production", meta.service="zvenfit-lead-intake"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", meta.json_payload=*"zvenfit-lead-intake"}
 ```
 
 Расписание/Fitbase:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production", meta.service="zvenfit-fitbase-schedule"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", meta.json_payload=*"zvenfit-fitbase-schedule"}
 ```
 
 Технический трафик сайта:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production", meta.service="zvenfit-site-traffic"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", meta.json_payload=*"zvenfit-site-traffic"}
 ```
 
-К component selector добавляется `meta.event`, `meta.request_id`, `level` или
-`meta.error_code`. Безопасные диагностические поля ошибки:
-`meta.error_type`, `meta.error_code`, `meta.retriable`, `meta.upstream_status`,
-`meta.stack_fingerprint`. Имена, телефоны, request/response body, authorization
-headers и секреты в application logs не записываются.
+К component selector добавляется `message="<событие>"`, `level` или
+`resource_id`. Значения полей приложения ищутся только подстрокой в
+`meta.json_payload`; если подстрока нужна для поля ошибки, компонент выбирается
+меткой `resource_id`. Безопасные диагностические поля ошибки внутри payload:
+`error_type`, `error_code`, `retriable`, `upstream_status`, `stack_fingerprint`.
+Имена, телефоны, request/response body, authorization headers и секреты в
+application logs не записываются. Селектор приёма заявок проверен 30.11.2026 на
+`message="retry_worker_completed"`: записи функции `resource_id="d4ea7c6tcac97hu62rab"`,
+без пересечения с ZvenFit Estetika. Селекторы расписания и трафика построены так же,
+но на живых записях не проверялись.
 
 Необработанные runtime-ошибки расписания:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", resource_type="serverless.function", resource_id="d4e80noc1hjn2g8u0beq", level="ERROR", message!=*"Code: 499"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message!=*"Code: 499"}
 ```
 
-Клиентские отмены расписания отделены фильтром `message=*"Code: 499"`.
-Synthetic smoke records помечаются `meta.synthetic=true` и
-`meta.source="monitoring-smoke-test"`.
+Клиентские отмены расписания отделены фильтром `message=*"Code: 499"`, найденная
+отмена 25.11.2026 19:07 МСК пришла с `source="system"`. Без `source="system"`
+в выборку попадут ERROR приложения (`fitbase_schedule_error`), которые считает
+отдельная метрика ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)).
+Synthetic smoke records помечаются `"synthetic":true` и
+`"source":"monitoring-smoke-test"` внутри payload.
 
 ## Runtime-ошибки и лимиты по функциям
 
@@ -169,9 +199,11 @@ Runtime-error multialert агрегирует managed `functions_errors` чер�
 Основной latency-график строит p95 из managed `duration_ms_histogram`; max duration
 на production-борде заменён, чтобы единичный выброс не искажал основной сигнал. Log-derived
 `zvenfit_retry_worker_log_heartbeat_1m` — основной независимый от OTLP paging-
-сигнал активности retry-worker; direct gauge остаётся диагностическим.
+сигнал активности retry-worker; direct gauge остаётся диагностическим. Сейчас этот
+и другие агрегаты по логам пусты, см. [проверку свежести](#проверка-свежести-retry-worker).
 `zvenfit_monium_metrics_failures_5m` считает ошибки инициализации/экспорта OTLP
-по Cloud Logging, поэтому alert на него не зависит от контролируемого export path.
+по логам, поэтому alert на него не зависит от контролируемого export path (его
+агрегат тоже читает `service="default"` и сейчас пуст).
 Alert использует окно `30m` и пороги `>2`/`>5`: одиночный сетевой таймаут
 остаётся диагностикой. Alert доставляется только по email, без повторов и без
 Telegram paging. В live-форме отсутствие повторов задаётся `0s` и отображается
@@ -393,7 +425,8 @@ driver по каждому таймауту не обоснованы собра
 2. На dashboard проверить соседние signals той же функции: errors, throttles,
    queue, inflight, memory и duration.
 3. Открыть raw logs на alert window с запасом на delay. Сначала выбрать
-   component, затем сузить по `event`, `request_id`, `level` или `error_code`.
+   component, затем сузить по `message`, `level`, `resource_id` или подстроке
+   `meta.json_payload` (`event`, `request_id` и `error_code` лежат внутри неё).
 4. Для log-derived alert сверить source selector/grouping и выходную series.
    Поставка log aggregates может занимать до трёх минут.
 5. Для direct gauges сопоставить heartbeat/backlog с `retry_worker_completed` и
@@ -408,6 +441,128 @@ driver по каждому таймауту не обоснованы собра
 Empty event graph при зелёном alert — нормальное состояние. Порог не ослабляется
 по одному шумному срабатыванию: сначала проверяются raw logs, series, окно и
 delay, затем desired state, тесты и live drift.
+
+## Проверка свежести retry-worker
+
+Retry-worker вызывается таймер-триггером `zvenfit-lead-telegram-retry` примерно
+раз в минуту, досылает заявки в Telegram и пишет `retry_worker_completed`.
+Остановку ловит alert `ZvenFit · Retry-worker: нет активности`
+(`No data = Alarm`). Его агрегат `zvenfit_retry_worker_log_heartbeat_1m` читает
+`service="default"` и `meta.*`, поэтому alert в `Alarm` с
+`No metrics found by selectors` как минимум с 08.11.2026 и настоящую остановку
+от этого состояния не отличает. Уведомления о нём идут с окончания мьюта 19.11,
+кроме мьюта 27.11–30.11. До исправления селектора свежесть проверяется вручную.
+
+- **Ответственный:** владелец monitoring, получатель alert-уведомлений.
+  Исполнителя подтверждает владелец в
+  [#118](https://github.com/zvenfit/zvenfit-frontend/issues/118).
+- **Частота (предложение, утверждает владелец):** раз в сутки, пока агрегат
+  heartbeat пуст. Срабатывание heartbeat-alert сейчас поводом не служит: он
+  повторяется каждые 30 минут независимо от состояния worker.
+- **Ограничение:** суточная проверка находит только длительную остановку.
+  Короткие пропуски таймера, как 25.11 (около 8 минут), она не заметит; их видно
+  только задним числом по логам. Это ограниченное покрытие принимается до
+  исправления агрегата.
+
+### Что смотреть
+
+1. **Мьюты.** Monium → Mutes: нет ли активного мьюта на alerts клуба. Мьют
+   скрывает уведомления, но не меняет состояние alert.
+2. **Логи worker.** Raw logs за последний час:
+
+   ```text
+   {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", message="retry_worker_completed", meta.json_payload=*"zvenfit-lead-intake"}
+   ```
+
+   30.11.2026 записи шли с интервалом 40–80 с, в среднем около одной в минуту,
+   поэтому в отдельной минуте записи может не быть. Предлагаемый порог: последняя
+   запись не старше 5 минут, окно для вывода об остановке — не меньше 10 минут
+   (см. [#118](https://github.com/zvenfit/zvenfit-frontend/issues/118)).
+3. **Прямой heartbeat.** Metrics explorer:
+
+   ```text
+   {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="zvenfit-frontend", name="zvenfit_retry_worker_heartbeat", application="zvenfit-frontend", environment="production", component="zvenfit-lead-intake", resource_id="zvenfit-telegram-lead"}
+   ```
+
+   Норма — значение `1` около раза в минуту. Пропуск отдельной минуты не означает
+   остановку, его причина не установлена.
+4. **Таймер.** Консоль: Cloud Functions → Триггеры → `zvenfit-lead-telegram-retry`
+   (ID `a1smkp9ng1f4g9vqgm7u`) → Мониторинг. Норма: статус Active, график
+   Read events около `1/60 ≈ 0.017/с` без провалов до нуля (30.11 наблюдалось
+   0,016–0,023/с), на графиках ошибок вызова и DLQ — «Нет данных».
+5. **Очередь.** В payload записей из п. 2 поля `queue_pending` и
+   `oldest_pending_age_seconds`; direct gauge
+   `zvenfit_telegram_oldest_pending_age_seconds` с метками из п. 3. Норма — `0`.
+   Растущий возраст при живом worker означает сбой доставки, а не остановку.
+6. **Резерв.** GitHub Actions → workflow `Telegram delivery backup`: время и
+   результат последнего запуска. Резерв вызывает тот же обработчик тем же
+   `TimerMessage`, поэтому свежая запись из п. 2 может прийти и от него.
+   Источник вызова: событие триггера в эту минуту (п. 4) — штатный таймер;
+   запуск резерва в эту минуту — резерв.
+
+### Пропуск штатного вызова
+
+Признак: в п. 4 нет событий, а записи из п. 2 и точки из п. 3 пропали
+одновременно. По совпадению молчания логов и прямой метрики вызовов в это время
+не было, а не терялись логи. Так было 24.11.2026 13:07–13:45 и 25.11.2026 около
+17:59–18:07 МСК; во втором случае события триггера пришли позже пачкой.
+
+Предлагаемые действия, согласует владелец:
+
+1. Проверить возраст очереди (п. 5). Если ожидающих заявок нет, записать окно
+   пропуска и дождаться восстановления.
+2. Если заявки ждут дольше 10 минут, запустить `Telegram delivery backup`
+   вручную: **Run workflow** на ветке `main` (job выполняется только с `main`,
+   нужны права на запуск workflow и, возможно, одобрение environment
+   `production`). Затем проверить, что очередь опустела.
+3. Если пропуск длится дольше 30 минут, проверить статус платформы и обратиться
+   в поддержку Yandex Cloud с окном пропуска и ID триггера.
+
+### Нет ожидаемого запуска резерва
+
+Cron резерва — каждые 5 минут, но GitHub запускает его с задержками. По истории
+запусков 14.10–30.11.2026 (211 запусков по расписанию) промежуток составлял
+1,8–11,6 ч, в среднем 5,3 ч. Отсутствие запуска в течение нескольких часов
+нормально и само по себе не сбой. Резерв — дополнительное покрытие отдельных
+запусков, а не непрерывный мониторинг.
+
+- **Упавший запуск.** GitHub отправляет письмо автору последнего изменения cron в
+  `.github/workflows/telegram-delivery-backup.yml` (см. `git log` файла), если у
+  него включены уведомления Actions. Причина — в `::error::` лога запуска:
+  в этом проходе остались `pending` или `failed`, `oldest_pending_age_seconds`
+  больше 900 с, либо ошибка OIDC/IAM, вызова функции или формата ответа
+  (`oidc_*`, `iam_*`, `worker_http_*`, `worker_deferred`, `worker_invalid_*`,
+  `missing_configuration`, `invalid_resource_id`). Упавших запусков было четыре:
+  15.10, 02.11, 03.11 и 16.11.2026 (UTC).
+- **Нет запусков дольше суток (предлагаемый порог).** Проверить, что workflow не
+  отключён: GitHub отключает расписание после 60 дней без активности в
+  репозитории. Затем запустить его вручную.
+
+### Выполненные проверки
+
+- **25.11.2026.** Вызов 17:49:41 МСК, версия v3.2.1, от штатного таймера:
+  событие триггера в эту минуту есть, резерв не запускался (ближайшие запуски
+  13:49 и 23:14 МСК). В ту же минуту чтение очереди в YDB, очередь пустая, вызов
+  296 мс. Прямой heartbeat за 16:00–16:59 МСК с одним пропуском минуты. Мьюты
+  heartbeat закончились 19.11; статус отправки уведомлений в Monium — Success.
+- **30.11.2026.**
+  - Логи (п. 2), окно 29.11 17:00 – 30.11 17:00 МСК: записи непрерывны, интервал
+    40–80 с. Последняя запись в момент проверки (16:59:22 МСК) — функция
+    `resource_id="d4ea7c6tcac97hu62rab"`, версия `d4egdmvamt61nffm7jgi`,
+    `queue_pending=0`, `oldest_pending_age_seconds=0`, `failed=0`.
+  - Прямой heartbeat (п. 3) за сутки: одна серия с полным набором меток,
+    `min = max = 1`; на графике с усреднением по 3 минуты `sum = 480`, то есть
+    480 трёхминутных точек за сутки. Если в графике не включено заполнение
+    пропусков (не проверялось), промежутков без точек длиннее 6 минут не было.
+    Прямой heartbeat не отличает вызов таймера от вызова резерва.
+  - Таймер (п. 4) за сутки: триггер Active, Read events 0,016–0,023/с без
+    провалов до нуля; на графиках ошибок вызова функции и DLQ, а также Errors
+    самой функции — «Нет данных».
+  - Резерв (п. 6): последний запуск 30.11 06:47 МСК, success.
+  - Мьют production-alerts клуба 27.11 15:06 – 30.11 00:00 МСК закончился,
+    после него heartbeat-alert снова приходит в Telegram (групповой чат,
+    Yandex Cloud Notify) с `No metrics found by selectors`. Email-канал не
+    проверялся.
 
 ## Увеличение срока хранения для двухнедельных разборов
 
