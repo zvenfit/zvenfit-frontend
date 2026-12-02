@@ -36,7 +36,7 @@ is the project entry point and intentionally does not duplicate every selector.
   `zvenfit_retry_worker_log_heartbeat_1m` aggregate; direct OTLP heartbeat is
   diagnostic only. The aggregate is currently empty (it reads
   `service="default"`), so the alert stays in `Alarm`. Until the alert itself
-  recovers (see «Окончание» in the freshness check), a manual
+  recovers (see «Окончание ручного контроля» in the freshness check), a manual
   [freshness check](../docs/monitoring-operations.md#проверка-свежести-retry-worker)
   is proposed; its owner and frequency await approval in
   [#118](https://github.com/zvenfit/zvenfit-frontend/issues/118).
