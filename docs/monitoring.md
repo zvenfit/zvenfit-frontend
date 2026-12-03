@@ -45,6 +45,9 @@ Cloud Logging автоматически показывает свои запи�
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production"}
 ```
 
+Сейчас логи функций приходят в `service="__serverless-functions__"`, этот селектор
+пуст; рабочие — в [готовых селекторах](monitoring-operations.md#готовые-селекторы-raw-logs).
+
 ## Техническая посещаемость сайта
 
 Это инфраструктурная аналитика внутри Yandex Cloud, не замена Яндекс Метрике или

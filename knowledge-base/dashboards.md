@@ -1,7 +1,7 @@
 ---
 type: dashboard
 title: ZvenFit production monitoring
-updated: 2026-08-22
+updated: 2026-12-01
 ---
 
 # Production monitoring dashboard
@@ -14,9 +14,9 @@ updated: 2026-08-22
   `widgetScope: "projectId"` / outer `widget: "alertList"` fields: that schema made
   Monium ignore the application selector and mix alerts from the shared project.
 - Reading order: alert statuses, Telegram queue and heartbeat, then application and Cloud Functions diagnostics.
-- The first row contains one-click `INFO за час` and `ERROR за час` links to
-  production application logs. The same canonical URLs are tracked in the
-  monitoring runbook.
+- The first row contains `INFO за час` and `ERROR за час` links. They decode to
+  `service="default"` with `meta.*` filters and currently open an empty result;
+  use the [ready raw-log selectors](../docs/monitoring-operations.md#готовые-селекторы-raw-logs).
 - Empty event graphs are normal while the corresponding alert is green.
 - Slow YDB SQL pages only from `query_execute`; session acquire/create spikes
   use a separate diagnostic graph and do not page.
