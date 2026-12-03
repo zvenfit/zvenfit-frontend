@@ -11,6 +11,7 @@ const vm = require('node:vm');
 
 const { endpointFilesFromAstro, expectedRoutesFromAstro, readProfile } = require('./check-routes.cjs');
 const { builtSiteStylesheets, mediaRangeQueries, minifySiteCss } = require('./lib/site-css.cjs');
+const { trainerSeoErrors } = require('./lib/trainer-seo.cjs');
 
 const rootDir = path.join(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
@@ -354,6 +355,7 @@ function checkBuild({ dist = distDir, sources = SOURCES } = {}) {
     checkPage(route, fs.readFileSync(path.join(dist, route), 'utf8'), { mode, siteCss, errors });
   }
 
+  errors.push(...trainerSeoErrors(dist, sources.contentDir));
   checkStylesheets(dist, siteCss, errors);
   checkVendorLicences(dist, errors);
 
@@ -415,6 +417,7 @@ if (require.main === module) {
     console.log('check-build: analytics, UTM, traffic beacon and 404 exclusion verified for the build mode');
     console.log('check-build: Webflow page ids, duplicate ids and w-node CSS coverage verified');
     console.log('check-build: every trainer page has rules for its w-node ids and its photo class');
+    console.log('check-build: trainer pages have the collection headings and unique titles and descriptions');
     console.log('check-build: branded native-select chevron, reduced-motion fallback and review scoping verified');
     console.log('check-build: no file in public/ takes the path of a page or an endpoint');
   } catch (error) {
