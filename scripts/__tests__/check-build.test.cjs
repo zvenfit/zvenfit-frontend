@@ -51,11 +51,13 @@ function distPage({ beacon = true, analytics = true, webflow = 'https://storage.
 
 // The smallest site the build contract accepts: the pages its full-site checks
 // read, each with the markup they look for, and two pages without any.
+const HOME_H1 = '<h1>Фитнес-клуб и пилатес на&nbsp;реформере в&nbsp;Звенигороде.</h1>';
+
 function sitePages({ analytics = true } = {}) {
   const page = options => distPage({ analytics, ...options });
   const cta = '<a href="/forma-dlya-zayavki/">записаться</a>';
   return {
-    'index.html': page({ body: '<script type="application/ld+json">{"logo":"https://zvenfit.ru/images/zvenfit-logo.svg"}</script>' }),
+    'index.html': page({ body: `${HOME_H1}<script type="application/ld+json">{"logo":"https://zvenfit.ru/images/zvenfit-logo.svg"}</script>` }),
     'forma-dlya-zayavki/index.html': page({ body: '<form method="post"><select id="service"></select><div role="alert" aria-live="assertive"></div></form>' }),
     'klubnaya-karta/index.html': page({
       head: '<link rel="canonical" href="https://zvenfit.ru/klubnaya-karta/"><link href="/_astro/klubnaya-karta.v1.Ef56Gh78.css" rel="stylesheet" type="text/css">',
@@ -209,6 +211,14 @@ test('the full-site checks read the lead form, the club card, the gym page, the 
   assert.deepEqual(changed('index.html', 'https://zvenfit.ru/images/zvenfit-logo.svg', 'https://zvenfit.ru/images/logo.png'), ['Organization JSON-LD does not reference the dedicated logo']);
   assert.deepEqual(changed('gruppovye-trenirovki/index.html', ' data-zvenfit-page="group-fitness"', ''), ['gruppovye-trenirovki/index.html must carry the semantic page marker group-fitness']);
   assert.deepEqual(changed('trenazhernyj-zal/mini-gruppy/index.html', 'mini-groups', 'gym'), ['trenazhernyj-zal/mini-gruppy/index.html must carry the semantic page marker mini-groups']);
+});
+
+test('the built home page requires one descriptive h1', () => {
+  const expected = ['home page must have one h1 describing the fitness club and its city'];
+  for (const replacement of ['<h1>zvenfit</h1>', `${HOME_H1}<h1>zvenfit</h1>`]) {
+    const home = SITE['index.html'].replace(HOME_H1, replacement);
+    assert.deepEqual(problems({ ...SITE, 'index.html': home }), expected);
+  }
 });
 
 function sourceTree(files) {

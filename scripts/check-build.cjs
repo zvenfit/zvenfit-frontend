@@ -9,6 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const { parse } = require('parse5');
+
 const { endpointFilesFromAstro, expectedRoutesFromAstro, readProfile } = require('./check-routes.cjs');
 const { builtSiteStylesheets, mediaRangeQueries, minifySiteCss } = require('./lib/site-css.cjs');
 const { trainerSeoErrors } = require('./lib/trainer-seo.cjs');
@@ -273,6 +275,15 @@ function checkClubCard(dist, errors) {
   }
 }
 
+function homeHeadings(node) {
+  const headings = node.tagName === 'h1' ? [node] : [];
+  return headings.concat((node.childNodes ?? []).flatMap(homeHeadings));
+}
+
+function nodeText(node) {
+  return node.nodeName === '#text' ? node.value : (node.childNodes ?? []).map(nodeText).join('');
+}
+
 function checkFullSite(dist, errors) {
   const required = ['forma-dlya-zayavki/index.html', 'trenazhernyj-zal/index.html', 'index.html', 'gruppovye-trenirovki/index.html', 'trenazhernyj-zal/mini-gruppy/index.html'];
   const missing = required.filter(page => !fs.existsSync(path.join(dist, page)));
@@ -288,6 +299,10 @@ function checkFullSite(dist, errors) {
     errors.push('gym self-training card must link to the club card page');
   }
   const homeHtml = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const headings = homeHeadings(parse(homeHtml));
+  if (headings.length !== 1 || !/фитнес-клуб[\s\S]*звенигород/iu.test(nodeText(headings[0]))) {
+    errors.push('home page must have one h1 describing the fitness club and its city');
+  }
   if (!homeHtml.includes('https://zvenfit.ru/images/zvenfit-logo.svg')) {
     errors.push('Organization JSON-LD does not reference the dedicated logo');
   }
