@@ -70,6 +70,7 @@ function sitePages({ analytics = true } = {}) {
 }
 
 const SITE = sitePages();
+const SITE_SOURCES = sourceTree(['src/pages/index.astro']);
 
 function without(pages, ...routes) {
   return Object.fromEntries(Object.entries(pages).filter(([route]) => !routes.includes(route)));
@@ -105,7 +106,7 @@ function fixture({ pages, robots = 'User-agent: *\nAllow: /\n', styles = { 'zven
 
 // Every problem the build contract reports for the fixture, so a test can show
 // that one broken thing yields exactly its own message.
-function problems(pages, { sources, ...options } = {}) {
+function problems(pages, { sources = SITE_SOURCES, ...options } = {}) {
   try {
     checkBuild({ dist: fixture({ pages, ...options }), sources });
   } catch (error) {
@@ -115,10 +116,10 @@ function problems(pages, { sources, ...options } = {}) {
 }
 
 test('a complete build passes in production mode and detects staging from robots.txt', () => {
-  assert.deepEqual(checkBuild({ dist: fixture({ pages: SITE }) }), { mode: 'production', pages: 8 });
+  assert.deepEqual(checkBuild({ dist: fixture({ pages: SITE }), sources: SITE_SOURCES }), { mode: 'production', pages: 8 });
   const stagingDist = fixture({ pages: sitePages({ analytics: false }), robots: 'User-agent: *\nDisallow: /\n' });
   assert.equal(detectMode(stagingDist), 'staging');
-  assert.deepEqual(checkBuild({ dist: stagingDist }), { mode: 'staging', pages: 8 });
+  assert.deepEqual(checkBuild({ dist: stagingDist, sources: SITE_SOURCES }), { mode: 'staging', pages: 8 });
 });
 
 test('there is no partial build: an empty dist, a missing home page and a missing page of the full-site checks are refused', () => {
@@ -219,7 +220,7 @@ function sourceTree(files) {
   return { publicDir: path.join(root, 'public'), pagesDir: path.join(root, 'src/pages'), contentDir: path.join(root, 'src/content') };
 }
 
-const ROUTE_SOURCES = [
+const STATIC_ROUTE_SOURCES = [
   'src/pages/index.astro',
   'src/pages/404.astro',
   'src/pages/offer/index.astro',
@@ -227,8 +228,8 @@ const ROUTE_SOURCES = [
   'src/pages/robots.txt.ts',
   'src/pages/js/lead-config.js.ts',
   'src/pages/_drafts/note.astro',
-  'src/content/trainers/trener-a.json',
 ];
+const ROUTE_SOURCES = [...STATIC_ROUTE_SOURCES, 'src/content/trainers/trener-a.json'];
 
 test('a file in public/ may not take the path of a page, a trainer page of the collection or an endpoint', () => {
   // Without public/, and with files that are nobody's route.
@@ -244,11 +245,11 @@ test('a file in public/ may not take the path of a page, a trainer page of the c
 
 test('the build contract refuses a public file that shadows a route, and the committed public/ has none', () => {
   assert.deepEqual(publicFilesShadowingRoutes(), []);
-  const sources = sourceTree([...ROUTE_SOURCES, 'public/offer/index.html', 'public/robots.txt']);
+  const sources = sourceTree([...STATIC_ROUTE_SOURCES, 'public/offer/index.html', 'public/robots.txt']);
   assert.deepEqual(problems(SITE, { sources }), [
     'public/ holds a file with the path of a route, and Astro ships it instead of the route: offer/index.html, robots.txt',
   ]);
-  assert.deepEqual(problems(SITE, { sources: sourceTree(ROUTE_SOURCES) }), []);
+  assert.deepEqual(problems(SITE, { sources: sourceTree(STATIC_ROUTE_SOURCES) }), []);
 });
 
 // The six node ids of the trainer template (src/lib/trainers.ts) with the page's own suffix.
