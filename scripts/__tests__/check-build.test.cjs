@@ -56,6 +56,7 @@ const HOME_H1 = '<h1>Фитнес-клуб и пилатес на&nbsp;рефо�
 function sitePages({ analytics = true } = {}) {
   const page = options => distPage({ analytics, ...options });
   const cta = '<a href="/forma-dlya-zayavki/">записаться</a>';
+  const zoneSlider = '<div class="slider-2 w-slider"><div class="w-slider-mask"><div class="w-slide"><h3 class="heading-2">Зона клуба</h3></div></div></div>';
   return {
     'index.html': page({ body: `${HOME_H1}<script type="application/ld+json">{"logo":"https://zvenfit.ru/images/zvenfit-logo.svg"}</script>` }),
     'forma-dlya-zayavki/index.html': page({ body: '<form method="post"><select id="service"></select><div role="alert" aria-live="assertive"></div></form>' }),
@@ -63,9 +64,9 @@ function sitePages({ analytics = true } = {}) {
       head: '<link rel="canonical" href="https://zvenfit.ru/klubnaya-karta/"><link href="/_astro/klubnaya-karta.v1.Ef56Gh78.css" rel="stylesheet" type="text/css">',
       body: `<main id="main-content" tabindex="-1">${cta.repeat(8)}<a href="#contacts">контакты</a><a href="#contacts">как добраться</a><div data-map-set="chekhova"></div></main><script src="/_astro/yandex-map.5Ve8yguv.js" defer></script>`,
     }),
-    'trenazhernyj-zal/index.html': page({ body: '<h3 class="text-block">Самостоятельно</h3><a href="/klubnaya-karta/">клубная карта</a>' }),
-    'gruppovye-trenirovki/index.html': page({ attributes: ' data-zvenfit-page="group-fitness"' }),
-    'trenazhernyj-zal/mini-gruppy/index.html': page({ attributes: ' data-zvenfit-page="mini-groups"' }),
+    'trenazhernyj-zal/index.html': page({ body: `${zoneSlider}<h3 class="text-block">Самостоятельно</h3><a href="/klubnaya-karta/">клубная карта</a>` }),
+    'gruppovye-trenirovki/index.html': page({ attributes: ' data-zvenfit-page="group-fitness"', body: zoneSlider }),
+    'trenazhernyj-zal/mini-gruppy/index.html': page({ attributes: ' data-zvenfit-page="mini-groups"', body: zoneSlider }),
     'offer/index.html': page(),
     'privacy/index.html': page(),
   };
