@@ -10,6 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { endpointFilesFromAstro, expectedRoutesFromAstro, readProfile } = require('./check-routes.cjs');
+const { serviceZoneHeadingErrors } = require('./lib/service-zone-headings.cjs');
 const { builtSiteStylesheets, mediaRangeQueries, minifySiteCss } = require('./lib/site-css.cjs');
 
 const rootDir = path.join(__dirname, '..');
@@ -181,6 +182,7 @@ function checkPage(route, html, { mode, siteCss, errors }) {
       }
     }
   }
+  errors.push(...serviceZoneHeadingErrors(route, html));
   // Trainer pages are checked id by id; the coverage threshold is for the exported Webflow pages.
   const trainer = route.match(TRAINER_ROUTE);
   errors.push(...analyzeWebflowPage({ cssSource: siteCss, minCoverage: trainer ? 0 : MIN_W_NODE_CSS_COVERAGE, relativePath: route, sourceHtml: html }).errors);
