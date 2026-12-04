@@ -1725,7 +1725,7 @@
         "targets": [
           {
             "dataSourceId": "0d8766d6-efce-4a88-8da7-a88632f980a7",
-            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_retry_worker_log_heartbeat_1m\"})",
+            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_retry_worker_log_heartbeat_v2_1m\"})",
             "textMode": true,
             "hidden": false,
             "name": "A",
