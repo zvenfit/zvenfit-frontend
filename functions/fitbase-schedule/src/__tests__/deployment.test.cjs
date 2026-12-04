@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-var-requires */
 
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -44,6 +45,73 @@ test('synthetic data and Fitbase integration are physically isolated between art
   assert.doesNotMatch(productionSource, /fixture-|ZvenFit Staging|Тест: групповая тренировка/);
   assert.doesNotMatch(stagingSource, /FITBASE_API_TOKEN|api\.fitbase|fitbase_schedule_error/);
   assert.doesNotMatch(`${productionSource}\n${stagingSource}`, /SCHEDULE_PROVIDER/);
+});
+
+const STAND_ENTRYPOINTS = {
+  provider: { statusCode: 500, event: 'fitbase_schedule_misconfigured', errorCode: 'stand_provider_fault' },
+  schedule: { statusCode: 502, event: 'fitbase_schedule_error', errorCode: 'stand_schedule_fault' },
+  none: { statusCode: 200, event: null, errorCode: null },
+};
+
+function invokeBuiltStand(name) {
+  const entry = path.resolve(__dirname, `../../build-stand/entrypoints/stand-${name}.js`);
+  const script = `
+    const { handler } = require(${JSON.stringify(entry)});
+    handler(
+      { httpMethod: 'GET', headers: { origin: 'https://zvenfit.ru' }, queryStringParameters: { from: '2026-12-01', to: '2026-12-07' } },
+      { requestId: 'stand-${name}' },
+    ).then(result => process.stderr.write(JSON.stringify(result)));
+  `;
+  const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  assert.equal(child.status, 0, child.stderr);
+
+  return {
+    result: JSON.parse(child.stderr),
+    records: child.stdout
+      .split('\n')
+      .filter(Boolean)
+      .map(line => JSON.parse(line)),
+  };
+}
+
+test('the isolated stand artifact uses production event names without the Fitbase adapter', () => {
+  const productionRoot = path.resolve(__dirname, '../../build');
+  const stagingRoot = path.resolve(__dirname, '../../build-staging');
+  const standRoot = path.resolve(__dirname, '../../build-stand');
+  const standSource = javascriptSource(standRoot);
+
+  assert.equal(fs.existsSync(path.join(standRoot, 'adapters/fitbase')), false);
+  assert.doesNotMatch(standSource, /FITBASE_API_TOKEN|api\.fitbase|STAND_FAULT|process\.env\.[A-Z_]*MODE/);
+
+  for (const name of Object.keys(STAND_ENTRYPOINTS)) {
+    const compiled = require(path.join(standRoot, `entrypoints/stand-${name}.js`));
+    assert.deepEqual(Object.keys(compiled), ['handler']);
+  }
+
+  // Fault injection never ships to production or the regular staging site.
+  for (const root of [productionRoot, stagingRoot]) {
+    assert.equal(fs.existsSync(path.join(root, 'adapters/fault')), false);
+    assert.equal(fs.existsSync(path.join(root, 'composition/stand.js')), false);
+    assert.doesNotMatch(javascriptSource(root), /stand_provider_fault|stand_schedule_fault/);
+  }
+});
+
+test('each built stand entrypoint writes exactly the production record of its branch', () => {
+  for (const [name, expected] of Object.entries(STAND_ENTRYPOINTS)) {
+    const { result, records } = invokeBuiltStand(name);
+
+    assert.equal(result.statusCode, expected.statusCode, name);
+    if (expected.event === null) {
+      assert.deepEqual(records, [], name);
+      assert.ok(JSON.parse(result.body).count > 0, name);
+      continue;
+    }
+    assert.equal(records.length, 1, name);
+    assert.equal(records[0].message, expected.event, name);
+    assert.equal(records[0].level, 'ERROR', name);
+    assert.equal(records[0].error_code, expected.errorCode, name);
+    assert.equal(records[0].request_id, `stand-${name}`, name);
+  }
 });
 
 test('application handler depends on a provider port instead of concrete adapters', () => {
