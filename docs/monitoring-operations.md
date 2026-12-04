@@ -127,8 +127,9 @@ Monium может перегенерировать внутренние UUID э�
 приходит в `message`. Селекторы ниже — production-функций.
 
 Метрики по логам и селекторы в [`monitoring.md`](monitoring.md) и
-[`scripts/monitoring.config.json`](../scripts/monitoring.config.json) пока читают
-`service="default"` и `meta.*`, поэтому их агрегаты пусты. Селекторы ниже
+[`scripts/monitoring.config.json`](../scripts/monitoring.config.json), кроме
+`zvenfit_retry_worker_log_heartbeat_v2_1m`, пока читают `service="default"` и
+`meta.*`, поэтому их агрегаты пусты. Селекторы ниже
 предназначены для ручного поиска и не меняют desired state агрегатов.
 
 Компонент выбирается меткой `resource_id` production-функции, а не подстрокой
@@ -199,9 +200,9 @@ Runtime-error multialert агрегирует managed `functions_errors` чер�
 неполная.
 Основной latency-график строит p95 из managed `duration_ms_histogram`; max duration
 на production-борде заменён, чтобы единичный выброс не искажал основной сигнал. Log-derived
-`zvenfit_retry_worker_log_heartbeat_1m` — основной независимый от OTLP paging-
-сигнал активности retry-worker; direct gauge остаётся диагностическим. Сейчас этот
-и другие агрегаты по логам пусты, см. [проверку свежести](#проверка-свежести-retry-worker).
+`zvenfit_retry_worker_log_heartbeat_v2_1m` — основной независимый от OTLP paging-
+сигнал активности retry-worker; direct gauge остаётся диагностическим. Другие
+агрегаты по логам с `service="default"` пока пусты, см. [проверку свежести](#проверка-свежести-retry-worker).
 `zvenfit_monium_metrics_failures_5m` считает ошибки инициализации/экспорта OTLP
 по логам, поэтому alert на него не зависит от контролируемого export path (его
 агрегат тоже читает `service="default"` и сейчас пуст).
@@ -448,10 +449,13 @@ delay, затем desired state, тесты и live drift.
 Retry-worker вызывается таймер-триггером `zvenfit-lead-telegram-retry` примерно
 раз в минуту, досылает заявки в Telegram и пишет `retry_worker_completed`.
 По замыслу остановку ловит alert `ZvenFit · Retry-worker: нет активности`
-(`No data = Alarm`). Его агрегат `zvenfit_retry_worker_log_heartbeat_1m` читает
-`service="default"` и `meta.*`, поэтому alert в `Alarm` с
-`No metrics found by selectors` и настоящую остановку не отличает. До
-восстановления alert (см. [«Окончание ручного контроля»](#окончание-ручного-контроля))
+(`No data = Alarm`). До [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120)
+его агрегат `zvenfit_retry_worker_log_heartbeat_1m` читал `service="default"` и
+`meta.*`, поэтому alert стоял в `Alarm` с `No metrics found by selectors` и
+настоящую остановку не отличал. В [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120)
+alert переключён на агрегат `zvenfit_retry_worker_log_heartbeat_v2_1m`, который
+считает записи функции в `__serverless-functions__`. До
+подтверждения восстановления alert (см. [«Окончание ручного контроля»](#окончание-ручного-контроля))
 свежесть предлагается проверять вручную. Ответственный и частота согласуются в
 [#118](https://github.com/zvenfit/zvenfit-frontend/issues/118); предложение —
 владелец monitoring, раз в сутки. Суточная проверка находит только длительную
@@ -473,8 +477,10 @@ Retry-worker вызывается таймер-триггером `zvenfit-lead-
    `resource_id` — облачный ID production-функции `zvenfit-telegram-lead`: тот же
    компонент пишет staging-функция, поэтому поиск по подстроке не годится. Записи
    идут примерно раз в минуту, в отдельной минуте записи может не быть. Если
-   функцию пересоздадут, обновить `resource_id` здесь и `LEAD_FUNCTION_ID` в
-   `.github/workflows/telegram-delivery-backup.yml`.
+   функцию пересоздадут, обновить `resource_id` здесь, `LEAD_FUNCTION_ID` в
+   `.github/workflows/telegram-delivery-backup.yml` и селектор агрегата
+   `zvenfit_retry_worker_log_heartbeat_v2_1m` (консоль, `monitoring.config.json`,
+   §9 в `monitoring.md`), иначе alert уйдёт в Alarm.
 3. **Прямой heartbeat.** Metrics explorer:
 
    ```text
@@ -602,10 +608,10 @@ Cron резерва — каждые 5 минут, но GitHub запускае�
 
 ### Окончание ручного контроля
 
-Ручной контроль снимается после ремонта агрегата и alert, когда:
+Ручной контроль снимается после переключения alert на `_v2_1m`, когда:
 
 - по селектору самого alert `zvenfit_retry_worker_heartbeat` (агрегат
-  `zvenfit_retry_worker_log_heartbeat_1m` или его замена) идут свежие
+  `zvenfit_retry_worker_log_heartbeat_v2_1m`) идут свежие
   production-точки;
 - alert перешёл в `OK`;
 - мьюта на нём нет, уведомление по согласованному каналу приходит;

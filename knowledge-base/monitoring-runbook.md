@@ -33,9 +33,9 @@ is the project entry point and intentionally does not duplicate every selector.
   six; it sends email once without Telegram or repeats, while isolated timeouts
   remain graph-only diagnostics.
 - Critical retry-worker heartbeat uses the independent
-  `zvenfit_retry_worker_log_heartbeat_1m` aggregate; direct OTLP heartbeat is
-  diagnostic only. The aggregate is currently empty (it reads
-  `service="default"`), so the alert stays in `Alarm`. Until the alert itself
+  `zvenfit_retry_worker_log_heartbeat_v2_1m` aggregate (`__serverless-functions__`,
+  function `resource_id`, no `meta.*`); direct OTLP heartbeat is diagnostic only.
+  The previous `_1m` aggregate read `service="default"` and stayed empty. Until the alert itself
   recovers (see «Окончание ручного контроля» in the freshness check), a manual
   [freshness check](../docs/monitoring-operations.md#проверка-свежести-retry-worker)
   is proposed; its owner and frequency await approval in
@@ -53,7 +53,7 @@ is the project entry point and intentionally does not duplicate every selector.
   heartbeat or fabricated queue gauge is emitted. Three deferred passes in `10m`
   page via `zvenfit_retry_worker_deferred` after the `3m` ingestion delay.
 - By design, missing successful passes page through the independent log
-  heartbeat; while its aggregate is empty this signal is not available.
+  heartbeat (`zvenfit_retry_worker_log_heartbeat_v2_1m`).
   Storage writes, permanent delivery failures and unknown runtime failures remain urgent.
 - Rollback: restore the previous function version; retain the runtime, storage,
   heartbeat and backlog alerts. The new deferred metric can remain idle (`No data = OK`).
