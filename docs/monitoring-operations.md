@@ -407,6 +407,38 @@ driver по каждому таймауту не обоснованы собра
 меняет YDB-код, настройки облака или порядок релиза исправления OTLP. Шаг
 зафиксирован в [`TODO.md`](../TODO.md), раздел «Infra / DX».
 
+### Стенд ошибок расписания
+
+Для проверки `fitbase_schedule_misconfigured` и `fitbase_schedule_error` от
+записи до агрегата ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122))
+используется приватная функция стенда в каталоге staging, см.
+[артефакты](backend-architecture.md#артефакты). Порядок:
+
+1. Администратор создаёт функцию `zvenfit-fitbase-schedule-stand` без
+   `functionInvoker`-привязок.
+2. Три деплоя `DEPLOYMENT_ENVIRONMENT=stand FUNCTION_INVOKER_MODE=private` с
+   `STAND_FAULT=provider`, `schedule`, `none` дают версии с тегами
+   `stand-provider` (HTTP 500), `stand-schedule` (HTTP 502), `stand-none` (HTTP 200).
+3. Временная метрика по логам в проекте staging: `service="__serverless-functions__"`,
+   `resource_id` — облачный ID функции стенда (не имя), `source="user"`,
+   `message="fitbase_schedule_error|fitbase_schedule_misconfigured"`, count,
+   окно 5 мин, как у рабочего `zvenfit_fitbase_errors_5m`, без группировки:
+   полей `meta.*`, по которым группирует рабочий агрегат, у записей в
+   `__serverless-functions__` нет. Этот же селектор (с ID production-функции)
+   идёт во второй PR. Записи стенда несут `environment: "stand"` внутри
+   `meta.json_payload`; селектор по нему не фильтрует.
+4. Вызовы из консоли («Тестирование», тег версии, событие
+   `{"httpMethod": "GET"}`), по одному на 5-минутное окно: сначала
+   `stand-provider` и `stand-schedule`, затем `stand-none`. POST или неверные
+   даты дают 405/400 без события — такой вызов не засчитывается.
+5. Для 500 и 502: запись по `request_id` с нужным `message` и `error_code`
+   (`stand_provider_fault` / `stand_schedule_fault`) и одна точка `1` не позже
+   3 мин после окна. Для 200: статус 200, `count > 0`, ни записи, ни точки.
+6. В #122 записать по каждому вызову: тег и `version_id`, `request_id`, время,
+   статус, запись, точку.
+7. После приёмки #122 администратор удаляет временную метрику и функцию стенда;
+   код стенда остаётся для повторной проверки.
+
 ## Разбор срабатывания
 
 При `ydb_retry` сначала сравни `retry_source`, `error_code`, `phase` и

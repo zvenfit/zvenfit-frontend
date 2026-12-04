@@ -1,13 +1,41 @@
 import { allowedOrigins, corsHeaders, jsonResponse, resolveDateRange } from './http';
 import { logScheduleFailure } from './observability/logger';
 
-import type { FunctionContext, HandlerDependencies, HttpEvent, HttpResponse, ScheduleProvider } from './types';
+import type {
+  FunctionContext,
+  HandlerDependencies,
+  HttpEvent,
+  HttpResponse,
+  LoggerLike,
+  ScheduleProvider,
+} from './types';
 
 type CloudHandler = (event: HttpEvent, context?: FunctionContext) => Promise<HttpResponse>;
 
+const DISCARDING_LOGGER: LoggerLike = { error() {} };
+
+// Telemetry must never change the client response (#122): a logger that cannot
+// be created or cannot write is dropped, and the response stays 200/500/502
+// with CORS headers.
+function createLoggerSafely(dependencies: HandlerDependencies, context?: FunctionContext): LoggerLike {
+  try {
+    return dependencies.loggerFactory(context);
+  } catch {
+    return DISCARDING_LOGGER;
+  }
+}
+
+function logFailureSafely(logger: LoggerLike, event: string, error: unknown, retriable: boolean): void {
+  try {
+    logScheduleFailure(logger, event, error, retriable);
+  } catch {
+    // The failure is already reflected in the HTTP status.
+  }
+}
+
 export function createHandler(dependencies: HandlerDependencies): CloudHandler {
   return async (event, context) => {
-    const logger = dependencies.loggerFactory(context);
+    const logger = createLoggerSafely(dependencies, context);
     const origins = allowedOrigins();
     const headers = corsHeaders(event.headers?.Origin || event.headers?.origin || '', origins);
     const method = (event.httpMethod || 'GET').toUpperCase();
@@ -28,7 +56,7 @@ export function createHandler(dependencies: HandlerDependencies): CloudHandler {
     try {
       provider = dependencies.providerFactory();
     } catch (error) {
-      logScheduleFailure(logger, dependencies.failurePolicy.misconfiguredEvent, error, false);
+      logFailureSafely(logger, dependencies.failurePolicy.misconfiguredEvent, error, false);
 
       return jsonResponse(500, { ok: false, error: 'server_misconfigured' }, headers, false);
     }
@@ -38,7 +66,7 @@ export function createHandler(dependencies: HandlerDependencies): CloudHandler {
 
       return jsonResponse(200, { ok: true, from: range.from, to: range.to, count: items.length, items }, headers);
     } catch (error) {
-      logScheduleFailure(logger, dependencies.failurePolicy.unavailableEvent, error, true);
+      logFailureSafely(logger, dependencies.failurePolicy.unavailableEvent, error, true);
 
       return jsonResponse(502, { ok: false, error: dependencies.failurePolicy.unavailableError }, headers, false);
     }

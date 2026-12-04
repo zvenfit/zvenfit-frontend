@@ -206,3 +206,70 @@ test('serves the provider contract without requiring Fitbase credentials', async
   assert.equal(payload.items[0].id, 'fixture-item');
   assert.deepEqual(messages, []);
 });
+
+function protectionHandler(
+  loggerFactory: Parameters<typeof _private.createHandler>[0]['loggerFactory'],
+  outcome: 'ok' | 'provider' | 'schedule',
+) {
+  return _private.createHandler({
+    failurePolicy: {
+      misconfiguredEvent: 'fitbase_schedule_misconfigured',
+      unavailableError: 'fitbase_unreachable',
+      unavailableEvent: 'fitbase_schedule_error',
+    },
+    loggerFactory,
+    providerFactory: () => {
+      if (outcome === 'provider') {
+        throw new Error('provider failed');
+      }
+
+      return {
+        async getSchedule() {
+          if (outcome === 'schedule') {
+            throw new Error('schedule failed');
+          }
+
+          return [];
+        },
+      };
+    },
+  });
+}
+
+const EXPECTED_STATUS = { ok: 200, provider: 500, schedule: 502 } as const;
+const EXPECTED_BODY = {
+  ok: { ok: true, from: '2026-08-09', to: '2026-08-09', count: 0, items: [] },
+  provider: { ok: false, error: 'server_misconfigured' },
+  schedule: { ok: false, error: 'fitbase_unreachable' },
+} as const;
+
+for (const failure of ['factory', 'write'] as const) {
+  for (const outcome of ['ok', 'provider', 'schedule'] as const) {
+    test(`keeps the ${outcome} response when the logger ${failure} fails`, async () => {
+      const baseline = await protectionHandler(() => ({ error() {} }), outcome)(getEvent(), {
+        requestId: 'telemetry-failure',
+      });
+      const handler = protectionHandler(
+        failure === 'factory'
+          ? () => {
+              throw new Error('logger factory failed');
+            }
+          : () => ({
+              error() {
+                throw new Error('stdout write failed');
+              },
+            }),
+        outcome,
+      );
+
+      const result = await handler(getEvent(), { requestId: 'telemetry-failure' });
+
+      assert.equal(result.statusCode, EXPECTED_STATUS[outcome]);
+      assert.equal(result.headers['Access-Control-Allow-Origin'], 'https://zvenfit.ru');
+      assert.equal(result.headers.Vary, 'Origin');
+      assert.deepEqual(JSON.parse(result.body), EXPECTED_BODY[outcome]);
+      // Status, body and every header (CORS, cache, content type) are unchanged.
+      assert.deepEqual(result, baseline);
+    });
+  }
+}

@@ -83,9 +83,13 @@ HTTP write-path и транзакции не используют этот ко�
 - `src/types.ts` — публичный schedule contract и ports;
 - `src/adapters/fitbase/` — production adapter и transport types;
 - `src/adapters/synthetic/` — synthetic schedule adapter;
-- `src/composition/production.ts` — production wiring и error policy;
+- `src/composition/production.ts` — production wiring;
+- `src/composition/production-failure-policy.ts` — production-имена событий ошибок, общие со стендом;
+- `src/adapters/fault/` — fault-injection adapters стенда (#122);
+- `src/composition/stand.ts` — wiring стенда с production-политикой;
 - `src/composition/staging.ts` — staging wiring и error policy;
-- `src/entrypoints/` — тонкие cloud entrypoints.
+- `src/entrypoints/` — тонкие cloud entrypoints, у стенда по одному на исход
+  (`stand-provider`, `stand-schedule`, `stand-none`).
 
 Fitbase transport types находятся внутри `src/adapters/fitbase/` и не входят в общий
 application contract.
@@ -97,16 +101,33 @@ application contract.
 | lead-intake | `build/index.js`, Telegram включён | `build-staging/entrypoints/staging.js`, Telegram отсутствует |
 | fitbase-schedule | `build/index.js`, Fitbase включён | `build-staging/entrypoints/staging.js`, synthetic adapter включён |
 
-`tsconfig.build.json` и `tsconfig.staging.json` начинают компиляцию с разных
+Для проверки событий ошибок расписания ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122))
+у `fitbase-schedule` есть третий артефакт — **стенд**: `build-stand/`
+(`npm run build:stand`, `tsconfig.stand.json`), три entrypoint. Он использует
+production-имена событий (`fitbase_schedule_misconfigured`,
+`fitbase_schedule_error`) вместо Fitbase. Исход фиксирован entrypoint, а не
+runtime-флагом: `entrypoints/stand-provider.js` → HTTP 500 (fault adapter),
+`stand-schedule.js` → HTTP 502 (fault adapter), `stand-none.js` → HTTP 200
+(synthetic adapter). Artifact-тест запускает каждый entrypoint отдельным
+процессом и проверяет статус и записи: для 500 и 502 ровно одна запись своей
+ветки, для 200 ни одной; в стенде нет
+Fitbase adapter и токена, в production и staging нет fault adapter.
+
+`tsconfig.build.json`, `tsconfig.staging.json` и `tsconfig.stand.json` начинают компиляцию с разных
 entrypoints. TypeScript добавляет только транзитивно достижимые модули.
 Artifact-тесты рекурсивно проверяют отсутствие запрещённых adapters, secrets и
 runtime mode flags в противоположной сборке.
 
-Deploy scripts принимают только `DEPLOYMENT_ENVIRONMENT=production|staging` и
-дополнительно проверяют access boundary:
+Deploy scripts принимают только `DEPLOYMENT_ENVIRONMENT=production|staging`
+(у `fitbase-schedule` ещё `stand`) и дополнительно проверяют access boundary:
 
 - production → public Function + production artifact;
-- staging → private Function behind Gateway + staging artifact.
+- staging → private Function behind Gateway + staging artifact;
+- stand → `FUNCTION_INVOKER_MODE=private`, заранее созданная функция без
+  `functionInvoker`-привязок, имя оканчивается на `-stand` (по умолчанию
+  `zvenfit-fitbase-schedule-stand`); `STAND_FAULT` при деплое выбирает
+  entrypoint и тег версии `stand-<STAND_FAULT>`, в функцию не передаётся.
+  Вызывается администратором из консоли.
 
 Telegram/Fitbase credentials добавляются только в environment production
 версии. Staging workflow их не наследует и staging scripts их не передают.

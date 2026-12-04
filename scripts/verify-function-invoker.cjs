@@ -7,7 +7,9 @@ const serviceAccountIds = (process.argv[3] || '')
   .split(',')
   .map(value => value.trim())
   .filter(Boolean);
-const bindings = JSON.parse(fs.readFileSync(0, 'utf8'));
+const rawBindings = fs.readFileSync(0, 'utf8').trim();
+// A function without bindings may print nothing or null; only the private stand expects that.
+const bindings = mode === 'private' && (rawBindings === '' || rawBindings === 'null') ? [] : JSON.parse(rawBindings);
 
 if (!Array.isArray(bindings)) {
   throw new Error('verify-function-invoker: bindings must be an array');
@@ -45,6 +47,14 @@ if (mode === 'gateway') {
   );
   if (unexpectedInvoker) {
     throw new Error('verify-function-invoker: unexpected functionInvoker binding is present');
+  }
+  process.exit(0);
+}
+
+if (mode === 'private') {
+  // Stand functions are invoked only by administrators from the console.
+  if (invokers.length > 0) {
+    throw new Error('verify-function-invoker: private function must not have functionInvoker bindings');
   }
   process.exit(0);
 }
