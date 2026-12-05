@@ -1862,7 +1862,7 @@ SHA фронтенда, период исходной серии и SHA-256 ис
 В отдельном checkout автотестов установить зависимости этой версии.
 
 ```bash
-git switch --detach 7ed51773aabd437bc7bcca95aa97f5db788aad1f
+git switch --detach 05135b9f6b245c8eaef27f69bc57e2fce3921710
 npm ci
 npx playwright install chromium
 ```
