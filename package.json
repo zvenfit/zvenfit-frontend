@@ -19,7 +19,7 @@
     "test:site-traffic": "npm --prefix functions/site-traffic test",
     "test:scripts": "node --test scripts/__tests__/*.test.cjs",
     "test:lead-import": "node --test scripts/__tests__/import-leads.test.cjs",
-    "test:monitoring": "node --test scripts/__tests__/monitoring-config.test.cjs scripts/__tests__/monitoring-drift.test.cjs",
+    "test:monitoring": "node --test scripts/__tests__/monitoring-config.test.cjs scripts/__tests__/monitoring-drift.test.cjs scripts/__tests__/telegram-delivery-report.test.cjs",
     "check:monitoring-drift": "node scripts/check-monitoring-drift.cjs",
     "test:build": "npm run check && npm run build && node scripts/check-routes.cjs --source astro && node scripts/check-build.cjs && node scripts/check-cleanup-build.cjs production",
     "test:build:staging": "node scripts/test-staging-build.cjs && node scripts/check-cleanup-build.cjs staging",
