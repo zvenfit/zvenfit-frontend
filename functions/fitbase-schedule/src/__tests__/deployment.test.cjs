@@ -43,7 +43,8 @@ test('synthetic data and Fitbase integration are physically isolated between art
   assert.equal(fs.existsSync(path.join(productionRoot, 'adapters/synthetic')), false);
   assert.equal(fs.existsSync(path.join(stagingRoot, 'adapters/fitbase')), false);
   assert.doesNotMatch(productionSource, /fixture-|ZvenFit Staging|Тест: групповая тренировка/);
-  assert.doesNotMatch(stagingSource, /FITBASE_API_TOKEN|api\.fitbase|fitbase_schedule_error/);
+  assert.doesNotMatch(stagingSource, /FITBASE_API_TOKEN|api\.fitbase|fitbase_schedule_|fitbase_unreachable/);
+  assert.doesNotMatch(productionSource, /staging_schedule_|schedule_unavailable/);
   assert.doesNotMatch(`${productionSource}\n${stagingSource}`, /SCHEDULE_PROVIDER/);
 });
 
@@ -53,26 +54,55 @@ const STAND_ENTRYPOINTS = {
   none: { statusCode: 200, event: null, errorCode: null },
 };
 
-function invokeBuiltStand(name) {
-  const entry = path.resolve(__dirname, `../../build-stand/entrypoints/stand-${name}.js`);
+const RESULT_FD = 3;
+
+// Runs a built handler in a clean process: stdout and stderr are what the
+// platform would collect, the handler result travels on a separate pipe.
+function invokeBuilt(entry, { requestId, env = {} }) {
   const script = `
+    const { writeSync } = require('node:fs');
     const { handler } = require(${JSON.stringify(entry)});
     handler(
       { httpMethod: 'GET', headers: { origin: 'https://zvenfit.ru' }, queryStringParameters: { from: '2026-12-01', to: '2026-12-07' } },
-      { requestId: 'stand-${name}' },
-    ).then(result => process.stderr.write(JSON.stringify(result)));
+      { requestId: ${JSON.stringify(requestId)} },
+    ).then(result => writeSync(${RESULT_FD}, JSON.stringify(result)));
   `;
-  const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  const child = spawnSync(process.execPath, ['-e', script], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, ...env },
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+  });
   assert.equal(child.status, 0, child.stderr);
-
-  return {
-    result: JSON.parse(child.stderr),
-    records: child.stdout
+  const lines = output =>
+    output
       .split('\n')
       .filter(Boolean)
-      .map(line => JSON.parse(line)),
-  };
+      .map(line => JSON.parse(line));
+
+  return { result: JSON.parse(child.output[RESULT_FD]), records: lines(child.stdout), stderr: lines(child.stderr) };
 }
+
+function invokeBuiltStand(name, env) {
+  return invokeBuilt(path.resolve(__dirname, `../../build-stand/entrypoints/stand-${name}.js`), {
+    requestId: `stand-${name}`,
+    env,
+  });
+}
+
+function assertCorsResponse(result, statusCode, body) {
+  assert.equal(result.statusCode, statusCode);
+  assert.equal(result.headers['Access-Control-Allow-Origin'], 'https://zvenfit.ru');
+  assert.equal(result.headers.Vary, 'Origin');
+  if (body) {
+    assert.deepEqual(JSON.parse(result.body), body);
+  }
+}
+
+const LOG_WRITE_FAILED = {
+  level: 'ERROR',
+  message: 'fitbase_schedule_log_write_failed',
+  event: 'fitbase_schedule_log_write_failed',
+};
 
 test('the isolated stand artifact uses production event names without the Fitbase adapter', () => {
   const productionRoot = path.resolve(__dirname, '../../build');
@@ -82,6 +112,7 @@ test('the isolated stand artifact uses production event names without the Fitbas
 
   assert.equal(fs.existsSync(path.join(standRoot, 'adapters/fitbase')), false);
   assert.doesNotMatch(standSource, /FITBASE_API_TOKEN|api\.fitbase|STAND_FAULT|process\.env\.[A-Z_]*MODE/);
+  assert.doesNotMatch(standSource, /staging_schedule_|schedule_unavailable/);
 
   for (const name of Object.keys(STAND_ENTRYPOINTS)) {
     const compiled = require(path.join(standRoot, `entrypoints/stand-${name}.js`));
@@ -98,9 +129,11 @@ test('the isolated stand artifact uses production event names without the Fitbas
 
 test('each built stand entrypoint writes exactly the production record of its branch', () => {
   for (const [name, expected] of Object.entries(STAND_ENTRYPOINTS)) {
-    const { result, records } = invokeBuiltStand(name);
+    const { result, records, stderr } = invokeBuiltStand(name);
 
     assert.equal(result.statusCode, expected.statusCode, name);
+    // The primary record was written, so no fallback line follows it.
+    assert.deepEqual(stderr, [], name);
     if (expected.event === null) {
       assert.deepEqual(records, [], name);
       assert.ok(JSON.parse(result.body).count > 0, name);
@@ -111,6 +144,38 @@ test('each built stand entrypoint writes exactly the production record of its br
     assert.equal(records[0].level, 'ERROR', name);
     assert.equal(records[0].error_code, expected.errorCode, name);
     assert.equal(records[0].request_id, `stand-${name}`, name);
+  }
+});
+
+// An invalid LOG_LEVEL makes Pino throw on creation (#141). The module still
+// loads, every branch keeps its status, body and CORS headers, and only the
+// failure branches leave the fixed diagnostic line in stderr.
+test('a built production function keeps its response when the logger cannot be created', () => {
+  const entry = path.resolve(__dirname, '../../build/index.js');
+  const baseline = invokeBuilt(entry, { requestId: 'production-invalid-level' });
+  const { result, records, stderr } = invokeBuilt(entry, {
+    requestId: 'production-invalid-level',
+    env: { LOG_LEVEL: 'informational' },
+  });
+
+  assertCorsResponse(result, 500, { ok: false, error: 'server_misconfigured' });
+  // Status, body and every header equal the run with a working logger.
+  assert.deepEqual(result, baseline.result);
+  assert.equal(baseline.records.length, 1);
+  assert.deepEqual(records, []);
+  assert.deepEqual(stderr, [LOG_WRITE_FAILED]);
+});
+
+test('each built stand entrypoint keeps its response when the logger cannot be created', () => {
+  for (const [name, expected] of Object.entries(STAND_ENTRYPOINTS)) {
+    const baseline = invokeBuiltStand(name);
+    const { result, records, stderr } = invokeBuiltStand(name, { LOG_LEVEL: 'informational' });
+
+    assertCorsResponse(result, expected.statusCode);
+    // Status, body and every header equal the run with a working logger.
+    assert.deepEqual(result, baseline.result, name);
+    assert.deepEqual(records, [], name);
+    assert.deepEqual(stderr, expected.event === null ? [] : [LOG_WRITE_FAILED], name);
   }
 });
 

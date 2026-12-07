@@ -52,7 +52,7 @@ if (mode === 'gateway') {
 }
 
 if (mode === 'private') {
-  // Stand functions are invoked only by administrators from the console.
+  // Stand functions are invoked over HTTPS by tag with an IAM token; no functionInvoker bindings.
   if (invokers.length > 0) {
     throw new Error('verify-function-invoker: private function must not have functionInvoker bindings');
   }

@@ -189,7 +189,8 @@ fi
 
 echo "deploy-fitbase-schedule: OK"
 if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "stand" ]]; then
-  echo "deploy-fitbase-schedule: stand version tagged stand-${STAND_FAULT_VALUE}; invoke it from the console"
+  echo "deploy-fitbase-schedule: stand version tagged stand-${STAND_FAULT_VALUE}"
+  echo "deploy-fitbase-schedule: invoke with an IAM token: ${INVOKE_URL}?tag=stand-${STAND_FAULT_VALUE} (docs/monitoring-operations.md, «Стенд ошибок расписания»)"
 else
   echo "SCHEDULE_API_URL=${INVOKE_URL}"
 fi

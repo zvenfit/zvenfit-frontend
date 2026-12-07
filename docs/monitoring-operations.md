@@ -427,15 +427,37 @@ driver по каждому таймауту не обоснованы собра
    `__serverless-functions__` нет. Этот же селектор (с ID production-функции)
    идёт во второй PR. Записи стенда несут `environment: "stand"` внутри
    `meta.json_payload`; селектор по нему не фильтрует.
-4. Вызовы из консоли («Тестирование», тег версии, событие
-   `{"httpMethod": "GET"}`), по одному на 5-минутное окно: сначала
-   `stand-provider` и `stand-schedule`, затем `stand-none`. POST или неверные
-   даты дают 405/400 без события — такой вызов не засчитывается.
+4. Вызовы из терминала авторизованным HTTPS GET по тегу версии, по одному на
+   отдельное 5-минутное окно: сначала `stand-provider` и `stand-schedule`, затем
+   `stand-none`. Статус, `X-Request-Id` и длительность берутся из того же
+   запроса:
+
+   ```bash
+   FUNCTION_ID=<облачный ID функции стенда>
+   TAG=stand-provider   # затем stand-schedule, stand-none
+   curl -sS -o "body-${TAG}.json" -D "headers-${TAG}.txt" \
+     -w "status=%{http_code} duration_s=%{time_total}\n" \
+     -H "Authorization: Bearer $(yc iam create-token)" \
+     "https://functions.yandexcloud.net/${FUNCTION_ID}?tag=${TAG}"
+   grep -i '^x-request-id' "headers-${TAG}.txt"
+   ```
+
+   Вызов без параметров запрашивает расписание по умолчанию. 405 (не GET) и
+   400 (обратный диапазон, например `?tag=${TAG}&from=2026-12-10&to=2026-12-01`)
+   не пишут событий и не засчитываются. Неразобранная дата (`from=bad`) не даёт
+   400: обработчик подставляет дату по умолчанию, и `stand-provider` запишет
+   лишнее `fitbase_schedule_misconfigured`, а `stand-schedule` — лишнее
+   `fitbase_schedule_error`.
+
 5. Для 500 и 502: запись по `request_id` с нужным `message` и `error_code`
    (`stand_provider_fault` / `stand_schedule_fault`) и одна точка `1` не позже
    3 мин после окна. Для 200: статус 200, `count > 0`, ни записи, ни точки.
-6. В #122 записать по каждому вызову: тег и `version_id`, `request_id`, время,
-   статус, запись, точку.
+6. В #122 записать по каждому вызову: тег и `version_id`, фактический
+   `execution_timeout` этой версии
+   (`yc serverless function version get-by-tag --folder-id <каталог staging> --function-name zvenfit-fitbase-schedule-stand --tag <тег>`),
+   `request_id` (`X-Request-Id`), время, статус, длительность ответа, запись,
+   точку. Длительность 500 и 502 — обе ветки пишут в stdout — сравнить с
+   `execution_timeout`.
 7. После приёмки #122 администратор удаляет временную метрику и функцию стенда;
    код стенда остаётся для повторной проверки.
 

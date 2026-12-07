@@ -54,9 +54,11 @@ function getEvent(): HttpEvent {
 function createTestHandler(
   messages: CapturedLog[],
   providerFactory: ScheduleProviderFactory = () => createFitbaseProvider(process.env),
+  fallbacks: string[] = [],
 ) {
   return _private.createHandler({
     failurePolicy: {
+      logWriteFailedEvent: 'fitbase_schedule_log_write_failed',
       misconfiguredEvent: 'fitbase_schedule_misconfigured',
       unavailableError: 'fitbase_unreachable',
       unavailableEvent: 'fitbase_schedule_error',
@@ -66,6 +68,7 @@ function createTestHandler(
         messages.push({ fields, message });
       },
     }),
+    logFailureFallback: event => fallbacks.push(event),
     providerFactory,
   });
 }
@@ -108,7 +111,8 @@ test('logs a structured event without an API response body when Fitbase fails', 
 test('keeps the production Fitbase misconfiguration event backward compatible', async () => {
   const originalToken = process.env.FITBASE_API_TOKEN;
   const messages: CapturedLog[] = [];
-  const handler = createTestHandler(messages);
+  const fallbacks: string[] = [];
+  const handler = createTestHandler(messages, undefined, fallbacks);
   delete process.env.FITBASE_API_TOKEN;
 
   try {
@@ -121,6 +125,8 @@ test('keeps the production Fitbase misconfiguration event backward compatible', 
       retriable: false,
       upstreamStatus: null,
     });
+    // A normally written error record needs no fallback line.
+    assert.deepEqual(fallbacks, []);
   } finally {
     if (originalToken !== undefined) {
       process.env.FITBASE_API_TOKEN = originalToken;
@@ -132,6 +138,7 @@ test('uses the injected failure policy without inspecting a provider subtype', a
   const messages: CapturedLog[] = [];
   const handler = _private.createHandler({
     failurePolicy: {
+      logWriteFailedEvent: 'staging_schedule_log_write_failed',
       misconfiguredEvent: 'staging_schedule_misconfigured',
       unavailableError: 'schedule_unavailable',
       unavailableEvent: 'staging_schedule_error',
@@ -141,6 +148,7 @@ test('uses the injected failure policy without inspecting a provider subtype', a
         messages.push({ fields, message });
       },
     }),
+    logFailureFallback: event => messages.push({ fields: { fallback: event } }),
     providerFactory: () => {
       throw new Error('not configured');
     },
@@ -155,12 +163,14 @@ test('uses the injected failure policy without inspecting a provider subtype', a
     retriable: false,
     upstreamStatus: null,
   });
+  assert.equal(messages.length, 1);
 });
 
 test('serves the provider contract without requiring Fitbase credentials', async () => {
   const messages: CapturedLog[] = [];
   const handler = _private.createHandler({
     failurePolicy: {
+      logWriteFailedEvent: 'staging_schedule_log_write_failed',
       misconfiguredEvent: 'staging_schedule_misconfigured',
       unavailableError: 'schedule_unavailable',
       unavailableEvent: 'staging_schedule_error',
@@ -170,6 +180,7 @@ test('serves the provider contract without requiring Fitbase credentials', async
         messages.push({ fields, message });
       },
     }),
+    logFailureFallback: event => messages.push({ fields: { fallback: event } }),
     providerFactory: () => ({
       async getSchedule(from, to) {
         return [
@@ -210,14 +221,17 @@ test('serves the provider contract without requiring Fitbase credentials', async
 function protectionHandler(
   loggerFactory: Parameters<typeof _private.createHandler>[0]['loggerFactory'],
   outcome: 'ok' | 'provider' | 'schedule',
+  logFailureFallback: (event: string) => void = () => {},
 ) {
   return _private.createHandler({
     failurePolicy: {
+      logWriteFailedEvent: 'fitbase_schedule_log_write_failed',
       misconfiguredEvent: 'fitbase_schedule_misconfigured',
       unavailableError: 'fitbase_unreachable',
       unavailableEvent: 'fitbase_schedule_error',
     },
     loggerFactory,
+    logFailureFallback,
     providerFactory: () => {
       if (outcome === 'provider') {
         throw new Error('provider failed');
@@ -242,25 +256,30 @@ const EXPECTED_BODY = {
   provider: { ok: false, error: 'server_misconfigured' },
   schedule: { ok: false, error: 'fitbase_unreachable' },
 } as const;
+const OUTCOMES = ['ok', 'provider', 'schedule'] as const;
+
+function failingLoggerFactory(failure: 'factory' | 'write'): Parameters<typeof protectionHandler>[0] {
+  return failure === 'factory'
+    ? () => {
+        throw new Error('logger factory failed');
+      }
+    : () => ({
+        error() {
+          throw new Error('stdout write failed');
+        },
+      });
+}
+
+async function baselineResponse(outcome: (typeof OUTCOMES)[number]) {
+  return protectionHandler(() => ({ error() {} }), outcome)(getEvent(), { requestId: 'telemetry-failure' });
+}
 
 for (const failure of ['factory', 'write'] as const) {
-  for (const outcome of ['ok', 'provider', 'schedule'] as const) {
+  for (const outcome of OUTCOMES) {
     test(`keeps the ${outcome} response when the logger ${failure} fails`, async () => {
-      const baseline = await protectionHandler(() => ({ error() {} }), outcome)(getEvent(), {
-        requestId: 'telemetry-failure',
-      });
-      const handler = protectionHandler(
-        failure === 'factory'
-          ? () => {
-              throw new Error('logger factory failed');
-            }
-          : () => ({
-              error() {
-                throw new Error('stdout write failed');
-              },
-            }),
-        outcome,
-      );
+      const baseline = await baselineResponse(outcome);
+      const fallbacks: string[] = [];
+      const handler = protectionHandler(failingLoggerFactory(failure), outcome, event => fallbacks.push(event));
 
       const result = await handler(getEvent(), { requestId: 'telemetry-failure' });
 
@@ -270,6 +289,25 @@ for (const failure of ['factory', 'write'] as const) {
       assert.deepEqual(JSON.parse(result.body), EXPECTED_BODY[outcome]);
       // Status, body and every header (CORS, cache, content type) are unchanged.
       assert.deepEqual(result, baseline);
+      // A lost failure record leaves exactly one fixed diagnostic event; a
+      // successful call never writes one.
+      assert.deepEqual(fallbacks, outcome === 'ok' ? [] : ['fitbase_schedule_log_write_failed']);
     });
   }
+}
+
+for (const outcome of OUTCOMES) {
+  test(`keeps the ${outcome} response when the fallback output also fails`, async () => {
+    const baseline = await baselineResponse(outcome);
+    let attempts = 0;
+    const handler = protectionHandler(failingLoggerFactory('write'), outcome, () => {
+      attempts += 1;
+      throw new Error('stderr write failed');
+    });
+
+    const result = await handler(getEvent(), { requestId: 'telemetry-failure' });
+
+    assert.deepEqual(result, baseline);
+    assert.equal(attempts, outcome === 'ok' ? 0 : 1);
+  });
 }
