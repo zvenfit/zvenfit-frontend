@@ -19,7 +19,7 @@ test('rejects an unsupported deployment environment before any cloud command', (
   const result = runDeploy({ DEPLOYMENT_ENVIRONMENT: 'preview' });
 
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /DEPLOYMENT_ENVIRONMENT must be production or staging/);
+  assert.match(result.stderr, /DEPLOYMENT_ENVIRONMENT must be production, staging or stand/);
 });
 
 test('requires a Fitbase token only for the production artifact', () => {
@@ -42,4 +42,58 @@ test('rejects environment and access-mode combinations that could select the wro
 
   assert.match(publicStaging.stderr, /staging must deploy the private staging artifact/);
   assert.match(privateProduction.stderr, /production must deploy the public production artifact/);
+});
+
+test('stand deploys only a private, separately named function with an explicit fault', () => {
+  const publicStand = runDeploy({
+    DEPLOYMENT_ENVIRONMENT: 'stand',
+    FUNCTION_INVOKER_MODE: 'public',
+    STAND_FAULT: 'none',
+  });
+  assert.equal(publicStand.status, 1);
+  assert.match(publicStand.stderr, /stand must deploy a private function/);
+
+  const productionName = runDeploy({
+    DEPLOYMENT_ENVIRONMENT: 'stand',
+    FUNCTION_INVOKER_MODE: 'private',
+    STAND_FAULT: 'none',
+    YC_SCHEDULE_FUNCTION_NAME: 'zvenfit-fitbase-schedule',
+  });
+  assert.equal(productionName.status, 1);
+  assert.match(productionName.stderr, /stand function name must end with -stand/);
+
+  for (const fault of ['', 'timeout']) {
+    const result = runDeploy({ DEPLOYMENT_ENVIRONMENT: 'stand', FUNCTION_INVOKER_MODE: 'private', STAND_FAULT: fault });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /STAND_FAULT must be provider, schedule or none/);
+  }
+
+  const privateProduction = runDeploy({
+    DEPLOYMENT_ENVIRONMENT: 'production',
+    FUNCTION_INVOKER_MODE: 'private',
+    FITBASE_API_TOKEN: 'unused',
+  });
+  assert.equal(privateProduction.status, 1);
+  assert.match(privateProduction.stderr, /private mode is only for the stand/);
+
+  const valid = runDeploy({
+    DEPLOYMENT_ENVIRONMENT: 'stand',
+    FUNCTION_INVOKER_MODE: 'private',
+    STAND_FAULT: 'schedule',
+  });
+  assert.equal(valid.status, 1);
+  assert.doesNotMatch(valid.stderr, /stand must|STAND_FAULT must|FITBASE_API_TOKEN/);
+});
+
+test('stand selects a fixed stand entrypoint per fault and never passes runtime flags or secrets', () => {
+  const script = require('node:fs').readFileSync(SCRIPT, 'utf8');
+
+  assert.match(script, /run build:stand/);
+  assert.match(script, /FUNCTION_ENTRYPOINT="entrypoints\/stand-\$\{STAND_FAULT_VALUE\}\.handler"/);
+  assert.match(script, /--tags="stand-\$\{STAND_FAULT_VALUE\}"/);
+  assert.doesNotMatch(script, /--environment "STAND_FAULT/);
+  assert.match(
+    script,
+    /FUNCTION_INVOKER_MODE\}" != "public" \]\]; then\n  node "\$\{ROOT_DIR\}\/scripts\/assert-private-http\.cjs"/,
+  );
 });

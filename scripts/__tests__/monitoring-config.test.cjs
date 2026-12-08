@@ -18,6 +18,7 @@ const source = [
   'functions/lead-intake/src/observability/ydb.ts',
   'functions/fitbase-schedule/src/handler.ts',
   'functions/fitbase-schedule/src/composition/production.ts',
+  'functions/fitbase-schedule/src/composition/production-failure-policy.ts',
   'functions/fitbase-schedule/src/observability/logger.ts',
   'functions/site-traffic/src/handler.ts',
 ]

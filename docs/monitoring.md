@@ -150,6 +150,12 @@ Lead/schedule автоматически скрывают известные п�
 | `ydb_operation_failed`                 | Операция YDB завершилась ошибкой                             | Critical   |
 | `fitbase_schedule_error`               | Fitbase вернул ошибку или недоступен                         | Warning    |
 | `fitbase_schedule_misconfigured`       | Для production Fitbase provider отсутствует token            | Critical   |
+| `fitbase_schedule_log_write_failed`    | Ошибку расписания (500/502) не удалось записать основным логгером | Log only |
+
+`fitbase_schedule_log_write_failed` пишется не Pino, а одной строкой в `stderr`:
+только `level`, `message` и `event`, без `request_id`, `application`,
+`environment` и `service`. Селекторы по `meta.*` её не находят; искать в
+`__serverless-functions__` по `resource_id` функции и `message`.
 
 ## Метрики по логам
 
