@@ -681,6 +681,19 @@ Cron резерва — каждые 5 минут, но GitHub запускае�
   пустая (`queue_pending=0` в последней записи worker); последний резерв 30.11 06:47 МСК, success. Мьют production-alerts
   27.11–30.11 закончился, после него heartbeat-alert снова приходит в Telegram;
   email-канал не проверялся.
+- **07.12.2026.** Запрос alert `zvenfit_retry_worker_heartbeat` переключён на
+  `zvenfit_retry_worker_log_heartbeat_v2_1m`, окно 5 мин и задержка 3 мин без
+  изменений; сохранено в 16:41:00 МСК. В 16:41–16:42 МСК alert перешёл из
+  `Alarm` в `OK` под мьютом. По сверке владельца, 16:40–16:50 МСК в каждой
+  минуте одна точка агрегата и одна запись `retry_worker_completed`, штатный
+  таймер, резерв не запускался. Панель heartbeat дашборда переведена на
+  `_v2_1m`. Экспорт после сохранения совпадает с
+  `scripts/monitoring.dashboard.json`, кроме значений по умолчанию, ID порогов
+  и статусной зоны: в live у `alertList` есть `widgetScope: "projectId"` и
+  внешний `widget: "alertList"` (были и до правки). 08.12 статусная зона
+  показывала только алерты клуба. Мьют до 11.12.2026 00:00 МСК; доставка
+  уведомления о восстановлении не проверена
+  ([#120](https://github.com/zvenfit/zvenfit-frontend/issues/120)).
 
 Подробные замеры и разбор — в
 [#118](https://github.com/zvenfit/zvenfit-frontend/issues/118).
