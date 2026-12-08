@@ -134,7 +134,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -146,7 +150,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "c93f3518-227e-4230-94ed-a1f64dd8c5b3"
+              "id": "b593e600-c951-41e2-836f-91194c990217"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -228,7 +232,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -240,7 +248,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "2ba3c6fc-f38f-40e1-a5e4-45919d5bda44"
+              "id": "88151def-254b-4fb8-9e3a-94c90a6758e9"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -322,7 +330,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -334,7 +346,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "01ed178b-5084-4090-b033-5e7626a6e03e"
+              "id": "08183198-6952-44b2-afe6-d7ff0b6846fe"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -416,7 +428,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -428,7 +444,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "faf355a7-3067-4a8f-92e5-d5bf9a4104f1"
+              "id": "532000b7-c1ac-445d-98bc-642aa4cd8071"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -510,7 +526,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -522,7 +542,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "888ad595-ac57-4ff0-9fd3-d4d25bdeb9ca"
+              "id": "b0e6f0d8-ca1c-4c19-a4cf-c89df315b3ce"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -604,7 +624,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -616,7 +640,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "e2aaaf34-8089-4f82-8804-589107dfb35b"
+              "id": "44d65dae-03f9-4f6e-a4c7-177cd15c8e16"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -698,7 +722,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -710,7 +738,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "593cc783-4754-4211-97f3-0074516a071e"
+              "id": "45d1c4fb-b6fe-49f2-9ebe-be274bed7306"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -800,7 +828,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -812,7 +844,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "7e83840e-6907-4dfc-b0c8-aa9b1c86205c"
+              "id": "ceffb3f3-7137-417b-8131-6d052fdddf44"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -908,7 +940,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -920,7 +956,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "876edb46-798e-41bc-81a4-809614608595"
+              "id": "f8160822-67fc-40d1-94ed-4985af4d8ad5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1002,7 +1038,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1014,7 +1054,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "3406b40e-2c96-4f8d-be6f-0a59788b11cf"
+              "id": "a84171a2-da71-4c3b-b4be-a58fa85347f9"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1096,7 +1136,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1108,7 +1152,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "359ab610-e78a-4997-9967-601923774c0a"
+              "id": "64182714-01ec-4ea3-af9b-c537a3b3dacc"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1190,7 +1234,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1202,7 +1250,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "338b5a6f-9c0c-4fbe-b37f-df8d5b5eb690"
+              "id": "a2a9e049-bda2-44dd-9b37-6c6a4f064cec"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1284,7 +1332,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1296,7 +1348,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "4d0846b0-0862-4080-aa79-97c34ffc4124"
+              "id": "e80f9279-0d79-440b-ae4f-891242ed8322"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1392,7 +1444,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1404,7 +1460,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "e0c1913c-a1b6-4ba7-911c-77de378e73a0"
+              "id": "a5eb062e-b65d-4c59-b162-0a7e9cfe1ed1"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1486,7 +1542,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1498,7 +1558,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "ef615420-ebed-4040-98db-0b72962bc6a0"
+              "id": "ac1caaf1-51f9-4da9-b40b-fa5bba9cb578"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1588,7 +1648,11 @@
             "showValue": true,
             "showSparkline": false
           },
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1600,7 +1664,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "bd4c93fb-56a1-4824-a812-aa43c39d3de8"
+              "id": "2e71ce6f-821f-4509-bf1b-bb4c82d9e1a1"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1682,7 +1746,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1694,7 +1762,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "90ea01a1-d67e-410d-a438-bb90e2469dcd"
+              "id": "246f46ad-f195-4e2d-91e7-1a0091803503"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1776,7 +1844,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1788,7 +1860,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "681eeaf6-f38d-4113-9cb5-b6d08ae2f0d9"
+              "id": "b1298b66-ada4-4c9d-95a6-68f7f635e776"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1808,6 +1880,7 @@
       "widget": "multiSourceChart"
     },
     {
+      "links": [],
       "position": {
         "x": "0",
         "y": "98",
@@ -1815,64 +1888,97 @@
         "h": "8"
       },
       "multiSourceChart": {
-        "id": "9765ee12-3dcd-49d3-bea9-7c1537bfc7e0",
+        "targets": [
+          {
+            "dataSourceId": "5c55bf77-ca54-4b41-9da1-9a9e088026bd",
+            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_ydb_slow_session_phases_5m\", meta.application=\"zvenfit-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-lead-intake\"}",
+            "textMode": true,
+            "hidden": false,
+            "name": "A",
+            "type": "monitoring"
+          }
+        ],
         "dataSources": [
           {
             "id": "5c55bf77-ca54-4b41-9da1-9a9e088026bd",
-            "type": "monitoring",
             "downsampling": {
               "gridAggregation": "GRID_AGGREGATION_UNSPECIFIED",
               "gapFilling": "GAP_FILLING_UNSPECIFIED"
-            }
-          }
-        ],
-        "targets": [
-          {
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_ydb_slow_session_phases_5m\", meta.application=\"zvenfit-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-lead-intake\"}",
-            "hidden": false,
-            "name": "A",
-            "textMode": true,
-            "type": "monitoring",
-            "dataSourceId": "5c55bf77-ca54-4b41-9da1-9a9e088026bd",
-            "growDown": false
+            },
+            "type": "monitoring"
           }
         ],
         "seriesOverrides": [],
+        "overlays": [],
+        "id": "9765ee12-3dcd-49d3-bea9-7c1537bfc7e0",
         "visualizationSettings": {
           "type": "VISUALIZATION_TYPE_UNSPECIFIED",
+          "normalize": false,
           "interpolate": "INTERPOLATE_UNSPECIFIED",
+          "aggregation": "SERIES_AGGREGATION_UNSPECIFIED",
+          "colorSchemeSettings": {
+            "automatic": {},
+            "scheme": "automatic"
+          },
+          "heatmapSettings": null,
           "yaxisSettings": {
             "left": {
-              "type": "YAXIS_TYPE_LINEAR"
+              "type": "YAXIS_TYPE_LINEAR",
+              "title": "",
+              "min": "",
+              "max": "",
+              "unitFormat": "UNIT_FORMAT_UNSPECIFIED",
+              "precision": null
             },
             "right": {
-              "type": "YAXIS_TYPE_LINEAR"
+              "type": "YAXIS_TYPE_LINEAR",
+              "title": "",
+              "min": "",
+              "max": "",
+              "unitFormat": "UNIT_FORMAT_UNSPECIFIED",
+              "precision": null
             }
           },
-          "colorSchemeSettings": {
-            "automatic": {}
-          }
+          "title": "",
+          "showLabels": false,
+          "tilesSettings": null,
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
+        "nameHidingSettings": null,
+        "description": "",
+        "title": "YDB: медленные фазы сессий",
+        "displayLegend": false,
+        "freeze": "FREEZE_DURATION_UNSPECIFIED",
+        "repeat": null,
         "thresholds": {
           "items": [
             {
               "color": "#92db00",
-              "id": "753a491f-dc05-470f-b64f-1b8affe42022"
+              "id": "1f7e0bdd-0192-442f-98e2-b9c9f09fa6cb"
             }
           ],
           "showMode": "CONSTANT_LINE"
         },
-        "title": "YDB: медленные фазы сессий",
+        "eventSources": null,
         "legendSettings": {
+          "sortRules": [],
           "position": "POSITION_BOTTOM",
+          "truncate": "TRUNCATE_END",
+          "size": null,
           "list": {
             "columnsCount": 0
           },
-          "truncate": "TRUNCATE_END"
+          "view": "list"
         }
-      }
+      },
+      "widget": "multiSourceChart"
     },
     {
+      "links": [],
       "position": {
         "x": "0",
         "y": "106",
@@ -1880,65 +1986,98 @@
         "h": "8"
       },
       "multiSourceChart": {
-        "id": "4a0b58a3-1a6d-4f89-9b7e-1ad607738fa5",
+        "targets": [
+          {
+            "dataSourceId": "25e8aa61-ae24-4434-8943-ac55fd249ace",
+            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_monium_metrics_failures_5m\", meta.application=\"zvenfit-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-lead-intake\"})",
+            "textMode": true,
+            "hidden": false,
+            "name": "A",
+            "type": "monitoring"
+          }
+        ],
         "dataSources": [
           {
             "id": "25e8aa61-ae24-4434-8943-ac55fd249ace",
-            "type": "monitoring",
             "downsampling": {
               "gridAggregation": "GRID_AGGREGATION_UNSPECIFIED",
               "gapFilling": "GAP_FILLING_UNSPECIFIED"
-            }
-          }
-        ],
-        "targets": [
-          {
-            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_monium_metrics_failures_5m\", meta.application=\"zvenfit-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-lead-intake\"})",
-            "hidden": false,
-            "name": "A",
-            "textMode": true,
-            "type": "monitoring",
-            "dataSourceId": "25e8aa61-ae24-4434-8943-ac55fd249ace",
-            "growDown": false
+            },
+            "type": "monitoring"
           }
         ],
         "seriesOverrides": [],
+        "overlays": [],
+        "id": "4a0b58a3-1a6d-4f89-9b7e-1ad607738fa5",
         "visualizationSettings": {
           "type": "VISUALIZATION_TYPE_UNSPECIFIED",
+          "normalize": false,
           "interpolate": "INTERPOLATE_UNSPECIFIED",
+          "aggregation": "SERIES_AGGREGATION_UNSPECIFIED",
+          "colorSchemeSettings": {
+            "automatic": {},
+            "scheme": "automatic"
+          },
+          "heatmapSettings": null,
           "yaxisSettings": {
             "left": {
-              "type": "YAXIS_TYPE_LINEAR"
+              "type": "YAXIS_TYPE_LINEAR",
+              "title": "",
+              "min": "",
+              "max": "",
+              "unitFormat": "UNIT_FORMAT_UNSPECIFIED",
+              "precision": null
             },
             "right": {
-              "type": "YAXIS_TYPE_LINEAR"
+              "type": "YAXIS_TYPE_LINEAR",
+              "title": "",
+              "min": "",
+              "max": "",
+              "unitFormat": "UNIT_FORMAT_UNSPECIFIED",
+              "precision": null
             }
           },
-          "colorSchemeSettings": {
-            "automatic": {}
-          }
+          "title": "",
+          "showLabels": false,
+          "tilesSettings": null,
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
+        "nameHidingSettings": null,
+        "description": "",
+        "title": "Monium: сбои экспорта метрик",
+        "displayLegend": false,
+        "freeze": "FREEZE_DURATION_UNSPECIFIED",
+        "repeat": null,
         "thresholds": {
           "items": [
             {
               "color": "#92db00",
-              "id": "0f395b03-8ca3-427f-8907-c8b137a60ac4"
+              "id": "caeedbf3-74ec-4891-b500-02e403afc34b"
             }
           ],
           "showMode": "CONSTANT_LINE"
         },
-        "title": "Monium: сбои экспорта метрик",
+        "eventSources": null,
         "legendSettings": {
+          "sortRules": [],
           "position": "POSITION_BOTTOM",
+          "truncate": "TRUNCATE_END",
+          "size": null,
           "list": {
             "columnsCount": 0
           },
-          "truncate": "TRUNCATE_END"
+          "view": "list"
         }
-      }
+      },
+      "widget": "multiSourceChart"
     }
   ],
   "links": [],
   "overlays": [],
+  "annotationsSettings": null,
   "presetItems": []
 }
