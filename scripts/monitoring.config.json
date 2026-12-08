@@ -204,10 +204,12 @@
     {
       "id": "zvenfit_fitbase_errors_5m",
       "events": ["fitbase_schedule_error", "fitbase_schedule_misconfigured"],
-      "filters": { "meta.service": "zvenfit-fitbase-schedule", "resource_id": "*" },
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", resource_id=\"d4e80noc1hjn2g8u0beq\", source=\"user\", message=\"fitbase_schedule_error|fitbase_schedule_misconfigured\"}",
       "aggregation": "count",
       "window": "5m",
-      "grouping": ["meta.application", "meta.environment", "meta.service", "resource_id"]
+      "grouping": [],
+      "synthetic": false
     },
     {
       "id": "zvenfit_ydb_retries_5m",

@@ -34,7 +34,6 @@ write_event() {
 
 write_event lead_storage_error
 write_event telegram_delivery_failed_permanently
-write_event fitbase_schedule_error
 
 for _ in 1 2 3 4 5 6; do
   write_event ydb_retry WARN
@@ -59,6 +58,5 @@ for _ in {1..21}; do
 done
 
 echo "test-monitoring-alerts: synthetic events written to ${LOG_GROUP_NAME}"
-echo "The synthetic Fitbase event intentionally exercises the production Fitbase alert."
 echo "The YDB storage alert must be checked against live platform metrics, not synthetic logs."
 echo "Verify Telegram and email delivery, then acknowledge the test alerts in Monitoring."

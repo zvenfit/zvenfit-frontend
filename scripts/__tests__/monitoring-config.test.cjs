@@ -172,7 +172,6 @@ test('log metrics preserve the live taxonomy required to isolate products and fu
   const applicationMetricIds = [
     'zvenfit_lead_storage_errors_1m',
     'zvenfit_telegram_delivery_failed_1m',
-    'zvenfit_fitbase_errors_5m',
     'zvenfit_ydb_retries_5m',
     'zvenfit_ydb_slow_operations_5m',
     'zvenfit_rate_limit_errors_5m',
@@ -542,6 +541,29 @@ test('Fitbase alert uses the application error aggregate because the handler cat
   assert.match(alert.metricSelector, /service="logging_aggregates"/);
   assert.match(alert.metricSelector, /name="zvenfit_fitbase_errors_5m"/);
   assert.equal(alert.delay, '3m');
+
+  // Selector verified on the staging stand in #122 (500 and 502: one record and one point each, 200: none);
+  // only the project and the function ID differ. Records in __serverless-functions__ carry no
+  // meta.application/environment/service labels, so no grouping. The synthetic smoke writes through
+  // yc logging write without the function resource_id and cannot reach this aggregate.
+  const metric = config.logMetrics.find(item => item.id === 'zvenfit_fitbase_errors_5m');
+  assert.deepEqual(metric, {
+    id: 'zvenfit_fitbase_errors_5m',
+    events: ['fitbase_schedule_error', 'fitbase_schedule_misconfigured'],
+    sourceType: 'serverless-functions-log',
+    selector:
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="user", message="fitbase_schedule_error|fitbase_schedule_misconfigured"}',
+    aggregation: 'count',
+    window: '5m',
+    grouping: [],
+    synthetic: false,
+  });
+  // The stderr fallback stays log-only (#141).
+  assert.doesNotMatch(metric.selector, /log_write_failed/);
+  const resourceId = selector => selector.match(/resource_id="([^"]+)"/)?.[1];
+  const scheduleRuntime = config.logMetrics.find(item => item.id === 'zvenfit_schedule_runtime_errors_1m');
+  assert.equal(resourceId(metric.selector), resourceId(scheduleRuntime.selector));
+  assert.ok(monitoringDocs.includes(metric.selector), 'docs/monitoring.md shows another Fitbase selector');
   assert.match(source, /catch \(error\)[\s\S]*failurePolicy\.unavailableEvent[\s\S]*jsonResponse\(502/);
 });
 
@@ -857,7 +879,7 @@ test('monitoring smoke script requires confirmation and covers every application
   }
 
   assert.match(smokeScript, /reason\\?":\\?"rate_limit/);
-  assert.match(smokeScript, /synthetic Fitbase event intentionally exercises the production Fitbase alert/);
+  assert.doesNotMatch(smokeScript, /fitbase_schedule_/);
 });
 
 
