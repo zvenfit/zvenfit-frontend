@@ -267,18 +267,38 @@ Lead/schedule автоматически скрывают известные п�
 
 ### 9. Retry-worker log heartbeat
 
-- ID: `zvenfit_retry_worker_log_heartbeat_1m`
-- Window: 1 minute
+- ID: `zvenfit_retry_worker_log_heartbeat_v2_1m`
+- Window: 1 minute, `count`, без группировки
 - Selector:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production", meta.service="zvenfit-lead-intake", message="retry_worker_completed", resource_id="*"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="retry_worker_completed", resource_id="d4ea7c6tcac97hu62rab"}
 ```
 
+Записи функции лежат в `__serverless-functions__` без меток `meta.*`
+(поля приложения только внутри `meta.json_payload`), поэтому функцию и
+окружение задают `project` и облачный ID функции в `resource_id`. Маршрут
+проверен в [#119](https://github.com/zvenfit/zvenfit-frontend/issues/119).
+Прежний `zvenfit_retry_worker_log_heartbeat_1m` (`service="default"`, `meta.*`)
+пуст; он сохраняется до конца приёмки [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120)
+и удаляется отдельным изменением, если на него не останется ссылок.
+
+Как читать сигнал:
+- одиночные пустые минуты (разброс таймера) и значение `2` (два прохода в
+  минуте) безвредны: alert берёт `max`, а `No data` наступает только при пустом
+  окне;
+- Alarm при свежем прямом heartbeat — вероятна потеря строк логов, а не
+  остановка: для Alarm хватает 5 пустых по логам минут подряд (так было 04.12
+  08:39–08:43 МСК, см. [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120));
+  при остановке пропадают оба сигнала;
+- резервный workflow вызывает ту же функцию с `TimerMessage`, поэтому его
+  запуск даёт точку и может временно перевести alert в `OK` при вставшем
+  таймере; события таймера проверяй отдельно (Read events триггера).
+
 Это основной paging-сигнал активности retry-worker. Он строится по
-`retry_worker_completed` в Cloud Logging и не зависит от direct OTLP exporter.
+`retry_worker_completed` в логах функции и не зависит от direct OTLP exporter.
 Direct gauge с тем же смыслом остаётся на графике для диагностики расхождений
-между Cloud Logging и Monium metrics ingestion.
+между доставкой логов и Monium metrics ingestion.
 
 ### 9a. Monium metrics exporter failures
 
@@ -386,7 +406,7 @@ Functions, storage alert — две автоматические метрики 
 | `zvenfit_rate-limited_leads`          | log aggregate `zvenfit_lead_rate_limited_5m` | `sum`    |   `> 0` |   `> 5` |    10m |    3m | OK      |
 | `zvenfit_persisted_leads_volume`      | log aggregate `zvenfit_leads_persisted_5m`   | `sum`    |  `> 10` |  `> 20` |    10m |    3m | OK      |
 | `zvenfit_retry_worker_deferred`       | log aggregate `zvenfit_retry_worker_deferred_1m` | `sum` | `> 2` | `> 2.5` | 10m | 3m | OK |
-| `zvenfit_retry_worker_heartbeat`      | log aggregate `zvenfit_retry_worker_log_heartbeat_1m` | `max` | `< 0.9` | `< 0.5` | 5m | 3m | Alarm |
+| `zvenfit_retry_worker_heartbeat`      | log aggregate `zvenfit_retry_worker_log_heartbeat_v2_1m` | `max` | `< 0.9` | `< 0.5` | 5m | 3m | Alarm |
 | `zvenfit_telegram_delivery_backlog`   | direct oldest pending age, seconds           | `last`   | `> 600` | `> 1800` |    5m |   30s | OK      |
 | `zvenfit_rate_limit_health_errors`    | log aggregate `zvenfit_rate_limit_errors_5m` | `sum`    |   `> 0` |   `> 2` |    10m |    3m | OK      |
 | `zvenfit_monium_metrics_failures`     | log aggregate `zvenfit_monium_metrics_failures_5m`; email only, no repeat | `sum` | `> 2` | `> 5` | 30m | 3m | OK |
@@ -479,7 +499,8 @@ HTTP-приём не обрабатывает этот результат: ош�
 ### Повторные отложенные проходы
 
 Log metric `zvenfit_retry_worker_deferred_1m`: `count`, окно `1m`, event
-`retry_worker_deferred`, production taxonomy и группировка как у heartbeat.
+`retry_worker_deferred`, production taxonomy и группировка `meta.application`,
+`meta.environment`, `meta.service`, `resource_id`.
 Alert `zvenfit_retry_worker_deferred`: `sum > 2.5` за `10m`, задержка `3m`,
 `No data = OK`. Три отложенных прохода вызывают Telegram/email; один или два
 остаются диагностикой. Полная остановка дополнительно покрывается независимым
@@ -766,7 +787,10 @@ npm run check:monitoring-drift -- --snapshot /path/to/monium-live.json
 
 Снимок также можно передать через stdin: `--snapshot -`. Проверка нормализует
 порядок коллекций и сравнивает операционные поля: имена, selectors, thresholds,
-labels, notification channels и структуру dashboard.
+labels, notification channels и структуру dashboard. Для агрегата по записям
+функции в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`)
+в снимке указывай `sourceType: "serverless-functions-log"`, `selector` дословно из
+консоли (порядок меток важен) и `grouping: []`.
 
 - exit code `0` — snapshot совпадает с desired state;
 - exit code `1` — найден drift, отличия перечислены по resource ID и полю;
@@ -805,7 +829,7 @@ histogram `duration_ms_histogram`, функцию `histogram_percentile(95, ...)
 использованного хранилища.
 
 График **Поставка событий: heartbeat retry-worker** читает
-`zvenfit_retry_worker_log_heartbeat_1m`; на отсутствие этих точек настроен
+`zvenfit_retry_worker_log_heartbeat_v2_1m`; на отсутствие этих точек настроен
 основной paging-alert retry-worker. Маркер последнего
 деплоя пока не добавляется: текущий deploy service account не имеет прав записи
 метрик, а использование runtime `MONIUM_API_KEY` в дополнительном CI job

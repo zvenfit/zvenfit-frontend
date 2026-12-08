@@ -210,7 +210,8 @@ test('every monitored event exists in application code and documentation', () =>
 test('every log metric declares an application event or an exact platform selector', () => {
   for (const metric of config.logMetrics) {
     const hasEvents = Array.isArray(metric.events) && metric.events.length > 0;
-    const hasPlatformSelector = metric.sourceType === 'platform-runtime' && typeof metric.selector === 'string';
+    const hasPlatformSelector =
+      ['platform-runtime', 'serverless-functions-log'].includes(metric.sourceType) && typeof metric.selector === 'string';
 
     assert.equal(hasEvents || hasPlatformSelector, true, `${metric.id} has no log source`);
   }
@@ -391,9 +392,12 @@ test('lead health alerts select the same canonical taxonomy emitted by the funct
   const heartbeat = config.alerts.find(item => item.id === 'zvenfit_retry_worker_heartbeat');
   const backlog = config.alerts.find(item => item.id === 'zvenfit_telegram_delivery_backlog');
 
-  assert.match(heartbeat.metricSelector, /meta\.application="zvenfit-frontend"/);
-  assert.match(heartbeat.metricSelector, /meta\.environment="production"/);
-  assert.match(heartbeat.metricSelector, /meta\.service="zvenfit-lead-intake"/);
+  // Platform log records carry no meta.* labels; the aggregate isolates site and
+  // environment by the production project and the club function's cloud ID.
+  const heartbeatMetric = config.logMetrics.find(item => item.id === heartbeat.metricId);
+  assert.match(heartbeatMetric.selector, /project="folder__b1ge1e4iopttj79hfdfm"/);
+  assert.match(heartbeatMetric.selector, /resource_id="d4ea7c6tcac97hu62rab"/);
+  assert.match(heartbeat.metricSelector, /name="zvenfit_retry_worker_log_heartbeat_v2_1m"/);
   assert.deepEqual(heartbeat.labels, expectedLabels);
 
   assert.match(backlog.metricSelector, /application="zvenfit-frontend"/);
@@ -547,13 +551,18 @@ test('retry worker health covers missing heartbeats, delivery backlog, and trigg
   const trigger = config.alerts.find(item => item.id === 'zvenfit_retry_trigger_errors');
 
   assert.equal(heartbeat.noData, 'ALARM');
-  assert.equal(heartbeat.metricId, 'zvenfit_retry_worker_log_heartbeat_1m');
+  assert.equal(heartbeat.metricId, 'zvenfit_retry_worker_log_heartbeat_v2_1m');
   assert.equal(heartbeat.aggregation, 'max');
   assert.equal(heartbeat.operator, '<');
   assert.deepEqual({ warning: heartbeat.warning, alarm: heartbeat.alarm }, { warning: 0.9, alarm: 0.5 });
   assert.ok(heartbeat.alarm < heartbeat.warning);
   assert.match(heartbeat.metricSelector, /service="logging_aggregates"/);
-  assert.match(heartbeat.metricSelector, /name="zvenfit_retry_worker_log_heartbeat_1m"/);
+  assert.equal(
+    heartbeat.metricSelector,
+    '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_retry_worker_log_heartbeat_v2_1m"}',
+  );
+  assert.doesNotMatch(heartbeat.metricSelector, /meta\./);
+  assert.equal(heartbeat.window, '5m');
   assert.equal(heartbeat.delay, '3m');
   assert.deepEqual(
     { warning: backlog.warning, alarm: backlog.alarm, aggregation: backlog.aggregation },
@@ -576,6 +585,20 @@ test('retry worker health covers missing heartbeats, delivery backlog, and trigg
     synthetic: false,
   });
   assert.match(source, /['"]retry_worker_completed['"]/);
+
+  // Platform log route verified in #119: records live in __serverless-functions__ without meta.* labels.
+  const platformHeartbeat = config.logMetrics.find(item => item.id === 'zvenfit_retry_worker_log_heartbeat_v2_1m');
+  assert.deepEqual(platformHeartbeat, {
+    id: 'zvenfit_retry_worker_log_heartbeat_v2_1m',
+    displayName: 'ZvenFit · Retry-worker: поставка событий (тест v2)',
+    sourceType: 'serverless-functions-log',
+    selector:
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="retry_worker_completed", resource_id="d4ea7c6tcac97hu62rab"}',
+    aggregation: 'count',
+    window: '1m',
+    grouping: [],
+    synthetic: false,
+  });
 });
 
 test('dashboard includes diagnostic p95 duration and an independent log-pipeline heartbeat', () => {
@@ -592,9 +615,13 @@ test('dashboard includes diagnostic p95 duration and an independent log-pipeline
   assert.equal(duration.pagingAlert, false);
   assert.deepEqual(duration.layout, { widthColumns: 36, heightRows: 8 });
 
-  assert.equal(logHeartbeat.source, 'zvenfit_retry_worker_log_heartbeat_1m');
+  assert.equal(logHeartbeat.source, 'zvenfit_retry_worker_log_heartbeat_v2_1m');
+  const heartbeatWidget = dashboardExport.widgets.find(
+    item => item.multiSourceChart?.title === logHeartbeat.title,
+  );
+  assert.equal(heartbeatWidget.multiSourceChart.targets[0].query, logHeartbeat.query);
   assert.match(logHeartbeat.query, /service="logging_aggregates"/);
-  assert.match(logHeartbeat.query, /name="zvenfit_retry_worker_log_heartbeat_1m"/);
+  assert.match(logHeartbeat.query, /name="zvenfit_retry_worker_log_heartbeat_v2_1m"/);
   assert.equal(logHeartbeat.pagingAlert, true);
   assert.deepEqual(logHeartbeat.layout, { widthColumns: 36, heightRows: 8 });
 });

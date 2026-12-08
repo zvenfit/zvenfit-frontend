@@ -114,8 +114,8 @@
     },
     "logPipelineHeartbeat": {
       "title": "Поставка событий: heartbeat retry-worker",
-      "source": "zvenfit_retry_worker_log_heartbeat_1m",
-      "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_retry_worker_log_heartbeat_1m\"})",
+      "source": "zvenfit_retry_worker_log_heartbeat_v2_1m",
+      "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_retry_worker_log_heartbeat_v2_1m\"})",
       "visualization": "chart",
       "pagingAlert": true,
       "layout": {
@@ -277,6 +277,16 @@
       "aggregation": "count",
       "window": "1m",
       "grouping": ["meta.application", "meta.environment", "meta.service", "resource_id"],
+      "synthetic": false
+    },
+    {
+      "id": "zvenfit_retry_worker_log_heartbeat_v2_1m",
+      "displayName": "ZvenFit · Retry-worker: поставка событий (тест v2)",
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", source=\"user\", message=\"retry_worker_completed\", resource_id=\"d4ea7c6tcac97hu62rab\"}",
+      "aggregation": "count",
+      "window": "1m",
+      "grouping": [],
       "synthetic": false
     },
     {
@@ -518,8 +528,8 @@
     {
       "id": "zvenfit_retry_worker_heartbeat",
       "displayName": "ZvenFit · Retry-worker: нет активности",
-      "metricId": "zvenfit_retry_worker_log_heartbeat_1m",
-      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_retry_worker_log_heartbeat_1m\", meta.application=\"zvenfit-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-lead-intake\"}",
+      "metricId": "zvenfit_retry_worker_log_heartbeat_v2_1m",
+      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_retry_worker_log_heartbeat_v2_1m\"}",
       "aggregation": "max",
       "operator": "<",
       "warning": 0.9,
