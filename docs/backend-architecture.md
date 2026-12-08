@@ -83,9 +83,13 @@ HTTP write-path и транзакции не используют этот ко�
 - `src/types.ts` — публичный schedule contract и ports;
 - `src/adapters/fitbase/` — production adapter и transport types;
 - `src/adapters/synthetic/` — synthetic schedule adapter;
-- `src/composition/production.ts` — production wiring и error policy;
+- `src/composition/production.ts` — production wiring;
+- `src/composition/production-failure-policy.ts` — production-имена событий ошибок, общие со стендом;
+- `src/adapters/fault/` — fault-injection adapters стенда (#122);
+- `src/composition/stand.ts` — wiring стенда с production-политикой;
 - `src/composition/staging.ts` — staging wiring и error policy;
-- `src/entrypoints/` — тонкие cloud entrypoints.
+- `src/entrypoints/` — тонкие cloud entrypoints, у стенда по одному на исход
+  (`stand-provider`, `stand-schedule`, `stand-none`).
 
 Fitbase transport types находятся внутри `src/adapters/fitbase/` и не входят в общий
 application contract.
@@ -97,16 +101,37 @@ application contract.
 | lead-intake | `build/index.js`, Telegram включён | `build-staging/entrypoints/staging.js`, Telegram отсутствует |
 | fitbase-schedule | `build/index.js`, Fitbase включён | `build-staging/entrypoints/staging.js`, synthetic adapter включён |
 
-`tsconfig.build.json` и `tsconfig.staging.json` начинают компиляцию с разных
+Для проверки событий ошибок расписания ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122))
+у `fitbase-schedule` есть третий артефакт — **стенд**: `build-stand/`
+(`npm run build:stand`, `tsconfig.stand.json`), три entrypoint. Он использует
+production-имена событий (`fitbase_schedule_misconfigured`,
+`fitbase_schedule_error`) вместо Fitbase. Исход фиксирован entrypoint, а не
+runtime-флагом: `entrypoints/stand-provider.js` → HTTP 500 (fault adapter),
+`stand-schedule.js` → HTTP 502 (fault adapter), `stand-none.js` → HTTP 200
+(synthetic adapter). Artifact-тест запускает каждый entrypoint отдельным
+процессом и проверяет статус и записи: для 500 и 502 ровно одна запись своей
+ветки, для 200 ни одной; в стенде нет
+Fitbase adapter и токена, в production и staging нет fault adapter. Production-сборка
+(ветка 500) и три entrypoint стенда запускаются ещё и с `LOG_LEVEL=informational`,
+при котором Pino не создаётся: модуль загружается, ответ равен ответу с рабочим
+логгером, в stderr только запасная строка для 500 и 502.
+
+`tsconfig.build.json`, `tsconfig.staging.json` и `tsconfig.stand.json` начинают компиляцию с разных
 entrypoints. TypeScript добавляет только транзитивно достижимые модули.
 Artifact-тесты рекурсивно проверяют отсутствие запрещённых adapters, secrets и
 runtime mode flags в противоположной сборке.
 
-Deploy scripts принимают только `DEPLOYMENT_ENVIRONMENT=production|staging` и
-дополнительно проверяют access boundary:
+Deploy scripts принимают только `DEPLOYMENT_ENVIRONMENT=production|staging`
+(у `fitbase-schedule` ещё `stand`) и дополнительно проверяют access boundary:
 
 - production → public Function + production artifact;
-- staging → private Function behind Gateway + staging artifact.
+- staging → private Function behind Gateway + staging artifact;
+- stand → `FUNCTION_INVOKER_MODE=private`, заранее созданная функция без
+  `functionInvoker`-привязок, имя оканчивается на `-stand` (по умолчанию
+  `zvenfit-fitbase-schedule-stand`); `STAND_FAULT` при деплое выбирает
+  entrypoint и тег версии `stand-<STAND_FAULT>`, в функцию не передаётся.
+  Вызывается авторизованным HTTPS GET по тегу версии, см.
+  [порядок проверки](monitoring-operations.md#стенд-ошибок-расписания).
 
 Telegram/Fitbase credentials добавляются только в environment production
 версии. Staging workflow их не наследует и staging scripts их не передают.
@@ -123,3 +148,18 @@ Telegram/Fitbase credentials добавляются только в environment 
    в outer layer и подключаются staging/local composition root.
 5. Любое изменение границы сопровождается unit-тестом composition и
    artifact-isolation test.
+6. Телеметрия не меняет ответ клиента. Базовый логгер создаётся при первом
+   вызове внутри защищённой фабрики, а не при импорте модуля. Если прикладная
+   ошибка произошла, а основная запись потеряна (логгер не создан или запись
+   выбросила исключение), обработчик делает одну синхронную попытку вывести в
+   `stderr` фиксированное имя диагностического события без данных запроса —
+   общим путём для ответов с прикладной ошибкой (500 и 502). Успешный ответ и штатно записанная
+   ошибка запасную строку не пишут. Сбой `stderr` тоже не меняет статус, тело и
+   CORS. Отдельного алерта на это событие нет. Сейчас правило реализовано в
+   `fitbase-schedule` (`fitbase_schedule_log_write_failed`, на staging
+   `staging_schedule_log_write_failed`); потерю, о которой логгер не сообщает
+   исключением, оно не обнаруживает. Запись Pino синхронная: при EAGAIN/EBUSY
+   он повторяет её каждые 100 мс без исключения, и вызов ждёт освобождения
+   stdout или `execution_timeout`; после EPIPE записи молча отбрасываются.
+   Запасная строка эти случаи и `LOG_LEVEL=fatal|silent` не покрывает.
+   `lead-intake` и `site-traffic` пока создают Pino при импорте модуля.

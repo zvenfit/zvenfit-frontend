@@ -408,6 +408,60 @@ driver по каждому таймауту не обоснованы собра
 меняет YDB-код, настройки облака или порядок релиза исправления OTLP. Шаг
 зафиксирован в [`TODO.md`](../TODO.md), раздел «Infra / DX».
 
+### Стенд ошибок расписания
+
+Для проверки `fitbase_schedule_misconfigured` и `fitbase_schedule_error` от
+записи до агрегата ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122))
+используется приватная функция стенда в каталоге staging, см.
+[артефакты](backend-architecture.md#артефакты). Порядок:
+
+1. Администратор создаёт функцию `zvenfit-fitbase-schedule-stand` без
+   `functionInvoker`-привязок.
+2. Три деплоя `DEPLOYMENT_ENVIRONMENT=stand FUNCTION_INVOKER_MODE=private` с
+   `STAND_FAULT=provider`, `schedule`, `none` дают версии с тегами
+   `stand-provider` (HTTP 500), `stand-schedule` (HTTP 502), `stand-none` (HTTP 200).
+3. Временная метрика по логам в проекте staging: `service="__serverless-functions__"`,
+   `resource_id` — облачный ID функции стенда (не имя), `source="user"`,
+   `message="fitbase_schedule_error|fitbase_schedule_misconfigured"`, count,
+   окно 5 мин, как у рабочего `zvenfit_fitbase_errors_5m`, без группировки:
+   полей `meta.*`, по которым группирует рабочий агрегат, у записей в
+   `__serverless-functions__` нет. Этот же селектор (с ID production-функции)
+   идёт во второй PR. Записи стенда несут `environment: "stand"` внутри
+   `meta.json_payload`; селектор по нему не фильтрует.
+4. Вызовы из терминала авторизованным HTTPS GET по тегу версии, по одному на
+   отдельное 5-минутное окно: сначала `stand-provider` и `stand-schedule`, затем
+   `stand-none`. Статус, `X-Request-Id` и длительность берутся из того же
+   запроса:
+
+   ```bash
+   FUNCTION_ID=<облачный ID функции стенда>
+   TAG=stand-provider   # затем stand-schedule, stand-none
+   curl -sS -o "body-${TAG}.json" -D "headers-${TAG}.txt" \
+     -w "status=%{http_code} duration_s=%{time_total}\n" \
+     -H "Authorization: Bearer $(yc iam create-token)" \
+     "https://functions.yandexcloud.net/${FUNCTION_ID}?tag=${TAG}"
+   grep -i '^x-request-id' "headers-${TAG}.txt"
+   ```
+
+   Вызов без параметров запрашивает расписание по умолчанию. 405 (не GET) и
+   400 (обратный диапазон, например `?tag=${TAG}&from=2026-12-10&to=2026-12-01`)
+   не пишут событий и не засчитываются. Неразобранная дата (`from=bad`) не даёт
+   400: обработчик подставляет дату по умолчанию, и `stand-provider` запишет
+   лишнее `fitbase_schedule_misconfigured`, а `stand-schedule` — лишнее
+   `fitbase_schedule_error`.
+
+5. Для 500 и 502: запись по `request_id` с нужным `message` и `error_code`
+   (`stand_provider_fault` / `stand_schedule_fault`) и одна точка `1` не позже
+   3 мин после окна. Для 200: статус 200, `count > 0`, ни записи, ни точки.
+6. В #122 записать по каждому вызову: тег и `version_id`, фактический
+   `execution_timeout` этой версии
+   (`yc serverless function version get-by-tag --folder-id <каталог staging> --function-name zvenfit-fitbase-schedule-stand --tag <тег>`),
+   `request_id` (`X-Request-Id`), время, статус, длительность ответа, запись,
+   точку. Длительность 500 и 502 — обе ветки пишут в stdout — сравнить с
+   `execution_timeout`.
+7. После приёмки #122 администратор удаляет временную метрику и функцию стенда;
+   код стенда остаётся для повторной проверки.
+
 ## Разбор срабатывания
 
 При `ydb_retry` сначала сравни `retry_source`, `error_code`, `phase` и

@@ -4,27 +4,57 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$(mktemp -d /tmp/zvenfit-schedule.XXXXXX)"
 trap 'rm -rf -- "${SOURCE_DIR}"' EXIT
-FUNCTION_NAME="${YC_SCHEDULE_FUNCTION_NAME:-zvenfit-fitbase-schedule}"
+DEPLOYMENT_ENVIRONMENT_VALUE="${DEPLOYMENT_ENVIRONMENT:-}"
+if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "stand" ]]; then
+  FUNCTION_NAME="${YC_SCHEDULE_FUNCTION_NAME:-zvenfit-fitbase-schedule-stand}"
+else
+  FUNCTION_NAME="${YC_SCHEDULE_FUNCTION_NAME:-zvenfit-fitbase-schedule}"
+fi
 RUNTIME="${YC_SCHEDULE_RUNTIME:-nodejs22}"
 MEMORY="${YC_SCHEDULE_MEMORY:-128m}"
 TIMEOUT="${YC_SCHEDULE_TIMEOUT:-15s}"
 ALLOWED_ORIGINS="${ALLOWED_ORIGINS:-https://zvenfit.ru,https://www.zvenfit.ru,https://zvenigorod.zvenfit.ru}"
 FITBASE_DOMAIN="${FITBASE_DOMAIN:-zvenfit}"
 LOG_LEVEL="${LOG_LEVEL:-info}"
-DEPLOYMENT_ENVIRONMENT_VALUE="${DEPLOYMENT_ENVIRONMENT:-}"
+STAND_FAULT_VALUE="${STAND_FAULT:-}"
 FUNCTION_INVOKER_MODE="${FUNCTION_INVOKER_MODE:-public}"
 GATEWAY_SERVICE_ACCOUNT_ID="${YC_GATEWAY_SERVICE_ACCOUNT_ID:-}"
 
 case "${DEPLOYMENT_ENVIRONMENT_VALUE}" in
-  production | staging) ;;
+  production | staging | stand) ;;
   *)
-    echo "deploy-fitbase-schedule: DEPLOYMENT_ENVIRONMENT must be production or staging" >&2
+    echo "deploy-fitbase-schedule: DEPLOYMENT_ENVIRONMENT must be production, staging or stand" >&2
     exit 1
     ;;
 esac
 
-if [[ "${FUNCTION_INVOKER_MODE}" != "public" && "${FUNCTION_INVOKER_MODE}" != "gateway" ]]; then
-  echo "deploy-fitbase-schedule: FUNCTION_INVOKER_MODE must be public or gateway" >&2
+if [[ "${FUNCTION_INVOKER_MODE}" != "public" && "${FUNCTION_INVOKER_MODE}" != "gateway" && "${FUNCTION_INVOKER_MODE}" != "private" ]]; then
+  echo "deploy-fitbase-schedule: FUNCTION_INVOKER_MODE must be public, gateway or private" >&2
+  exit 1
+fi
+
+# The stand (#122) is a private fault-injection artifact with production event
+# names. It must never replace the production or staging site function.
+if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "stand" ]]; then
+  if [[ "${FUNCTION_INVOKER_MODE}" != "private" ]]; then
+    echo "deploy-fitbase-schedule: stand must deploy a private function" >&2
+    exit 1
+  fi
+  if [[ "${FUNCTION_NAME}" != *-stand ]]; then
+    echo "deploy-fitbase-schedule: stand function name must end with -stand" >&2
+    exit 1
+  fi
+  # Stand records must reach the test metric regardless of the caller's env.
+  LOG_LEVEL="info"
+  case "${STAND_FAULT_VALUE}" in
+    provider | schedule | none) ;;
+    *)
+      echo "deploy-fitbase-schedule: STAND_FAULT must be provider, schedule or none" >&2
+      exit 1
+      ;;
+  esac
+elif [[ "${FUNCTION_INVOKER_MODE}" == "private" ]]; then
+  echo "deploy-fitbase-schedule: private mode is only for the stand" >&2
   exit 1
 fi
 
@@ -64,6 +94,10 @@ if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "production" ]]; then
   npm --prefix "${ROOT_DIR}/functions/fitbase-schedule" run build
   BUILD_DIR="${ROOT_DIR}/functions/fitbase-schedule/build"
   FUNCTION_ENTRYPOINT="index.handler"
+elif [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "stand" ]]; then
+  npm --prefix "${ROOT_DIR}/functions/fitbase-schedule" run build:stand
+  BUILD_DIR="${ROOT_DIR}/functions/fitbase-schedule/build-stand"
+  FUNCTION_ENTRYPOINT="entrypoints/stand-${STAND_FAULT_VALUE}.handler"
 else
   npm --prefix "${ROOT_DIR}/functions/fitbase-schedule" run build:staging
   BUILD_DIR="${ROOT_DIR}/functions/fitbase-schedule/build-staging"
@@ -83,13 +117,21 @@ if ! yc serverless function get --name="${FUNCTION_NAME}" >/dev/null 2>&1; then
     echo "deploy-fitbase-schedule: ${FUNCTION_NAME} must be provisioned before private gateway deploy" >&2
     exit 1
   fi
+  if [[ "${FUNCTION_INVOKER_MODE}" == "private" ]]; then
+    echo "deploy-fitbase-schedule: ${FUNCTION_NAME} must be provisioned before private stand deploy" >&2
+    exit 1
+  fi
   yc serverless function create --name="${FUNCTION_NAME}"
 fi
 
 if ! yc serverless function list-access-bindings --name="${FUNCTION_NAME}" --format=json |
   node "${ROOT_DIR}/scripts/verify-function-invoker.cjs" "${FUNCTION_INVOKER_MODE}" "${GATEWAY_SERVICE_ACCOUNT_ID}"; then
   echo "deploy-fitbase-schedule: ${FUNCTION_NAME} has an invalid ${FUNCTION_INVOKER_MODE} functionInvoker policy" >&2
-  echo "Provision the required binding with an admin identity before deploy" >&2
+  if [[ "${FUNCTION_INVOKER_MODE}" == "private" ]]; then
+    echo "Remove functionInvoker bindings from ${FUNCTION_NAME} with an admin identity before deploy" >&2
+  else
+    echo "Provision the required binding with an admin identity before deploy" >&2
+  fi
   exit 1
 fi
 
@@ -103,6 +145,8 @@ ENV_ARGS=(
 VERSION_TAG_ARGS=()
 if [[ "${FUNCTION_INVOKER_MODE}" == "gateway" ]]; then
   VERSION_TAG_ARGS+=(--tags=staging-live)
+elif [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "stand" ]]; then
+  VERSION_TAG_ARGS+=(--tags="stand-${STAND_FAULT_VALUE}")
 fi
 
 if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "production" ]]; then
@@ -139,9 +183,14 @@ if [[ -z "${INVOKE_URL}" ]]; then
   exit 0
 fi
 
-if [[ "${FUNCTION_INVOKER_MODE}" == "gateway" ]]; then
+if [[ "${FUNCTION_INVOKER_MODE}" != "public" ]]; then
   node "${ROOT_DIR}/scripts/assert-private-http.cjs" "${INVOKE_URL}"
 fi
 
 echo "deploy-fitbase-schedule: OK"
-echo "SCHEDULE_API_URL=${INVOKE_URL}"
+if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "stand" ]]; then
+  echo "deploy-fitbase-schedule: stand version tagged stand-${STAND_FAULT_VALUE}"
+  echo "deploy-fitbase-schedule: invoke with an IAM token: ${INVOKE_URL}?tag=stand-${STAND_FAULT_VALUE} (docs/monitoring-operations.md, «Стенд ошибок расписания»)"
+else
+  echo "SCHEDULE_API_URL=${INVOKE_URL}"
+fi

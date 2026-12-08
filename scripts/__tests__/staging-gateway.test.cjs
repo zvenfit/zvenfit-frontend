@@ -219,3 +219,24 @@ test('authorizer candidate verification checks both allow and deny results', () 
   assert.doesNotThrow(() => verifyAuthorizerResult('{"isAuthorized":false}', false));
   assert.throws(() => verifyAuthorizerResult('{"isAuthorized":true}', true), /staging context/);
 });
+
+test('private stand policy rejects any functionInvoker binding', () => {
+  assert.equal(verify('private', []).status, 0);
+  assert.equal(verify('private', [{ role_id: 'viewer', subject: { type: 'userAccount', id: 'admin' } }]).status, 0);
+  assert.equal(
+    verify('private', [{ role_id: 'functions.functionInvoker', subject: { type: 'system', id: 'allUsers' } }]).status,
+    1,
+  );
+  assert.equal(
+    verify('private', [{ role_id: 'functions.functionInvoker', subject: { type: 'serviceAccount', id: 'gateway-sa' } }])
+      .status,
+    1,
+  );
+});
+
+test('private stand policy treats empty yc output as no bindings', () => {
+  for (const input of ['', 'null', '[]']) {
+    const result = spawnSync(process.execPath, [VERIFY_INVOKER, 'private'], { input, encoding: 'utf8' });
+    assert.equal(result.status, 0, input);
+  }
+});

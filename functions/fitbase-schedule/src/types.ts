@@ -49,6 +49,7 @@ export interface ScheduleProvider {
 export type ScheduleProviderFactory = () => ScheduleProvider;
 
 export interface ScheduleFailurePolicy {
+  logWriteFailedEvent: string;
   misconfiguredEvent: string;
   unavailableError: string;
   unavailableEvent: string;
@@ -57,5 +58,7 @@ export interface ScheduleFailurePolicy {
 export interface HandlerDependencies {
   failurePolicy: ScheduleFailurePolicy;
   loggerFactory(context?: FunctionContext): LoggerLike;
+  /** Last-resort output used only when the primary failure record was lost. */
+  logFailureFallback(event: string): void;
   providerFactory: ScheduleProviderFactory;
 }

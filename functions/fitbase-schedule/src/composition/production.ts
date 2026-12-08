@@ -1,13 +1,11 @@
 import { createFitbaseProvider } from '../adapters/fitbase/provider';
 import { createHandler } from '../handler';
-import { createInvocationLogger } from '../observability/logger';
+import { PRODUCTION_FAILURE_POLICY } from './production-failure-policy';
+import { createInvocationLogger, writeLogFailureToStderr } from '../observability/logger';
 
 export const handler = createHandler({
-  failurePolicy: {
-    misconfiguredEvent: 'fitbase_schedule_misconfigured',
-    unavailableError: 'fitbase_unreachable',
-    unavailableEvent: 'fitbase_schedule_error',
-  },
+  failurePolicy: PRODUCTION_FAILURE_POLICY,
   loggerFactory: createInvocationLogger,
+  logFailureFallback: writeLogFailureToStderr,
   providerFactory: () => createFitbaseProvider(process.env),
 });
