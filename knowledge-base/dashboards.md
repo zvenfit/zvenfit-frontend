@@ -1,7 +1,7 @@
 ---
 type: dashboard
 title: ZvenFit production monitoring
-updated: 2026-12-01
+updated: 2026-12-08
 ---
 
 # Production monitoring dashboard
@@ -9,10 +9,13 @@ updated: 2026-12-01
 - URL: https://monium.yandex.cloud/projects/folder__b1ge1e4iopttj79hfdfm/dashboards/zvenfit-production-monitoring
 - Native JSON snapshot: [`scripts/monitoring.dashboard.json`](../scripts/monitoring.dashboard.json).
 - Purpose: production lead pipeline, Telegram delivery, Fitbase schedule, Cloud Functions, traffic, and YDB health.
-- The compact alert status list uses an explicit allowlist of all seventeen
-  fully-qualified ZvenFit alert IDs. Do not restore the legacy
-  `widgetScope: "projectId"` / outer `widget: "alertList"` fields: that schema made
-  Monium ignore the application selector and mix alerts from the shared project.
+- The compact alert status list («Состояние production») must show every production
+  alert of the club and nothing else. Its `id` filter lists the fully-qualified IDs of all
+  alerts in `scripts/monitoring.config.json`; the config test accepts only the
+  `application`, `environment` and `id` filters and compares the ID set with the config.
+  Live exports also carry `widgetScope: "projectId"` and an outer `widget: "alertList"`;
+  after any edit check the zone on the live dashboard
+  ([procedure](../docs/monitoring-operations.md#статусная-зона)).
 - Reading order: alert statuses, Telegram queue and heartbeat, then application and Cloud Functions diagnostics.
 - The first row contains `INFO за час` and `ERROR за час` links. They decode to
   `service="default"` with `meta.*` filters and currently open an empty result;
@@ -29,7 +32,7 @@ updated: 2026-12-01
 
 - Export/import path: **Dashboard settings → JSON**.
 - Export with **Без diff**; restore by pasting the Git snapshot and reviewing
-  **Встроенный diff** before **Применить**.
+  **Встроенный diff** before **Применить**, then **Сохранить** (floppy icon).
 - The snapshot covers only the dashboard. Alerts, log metrics and notification
   channels remain described by `scripts/monitoring.config.json` and are managed
   separately.

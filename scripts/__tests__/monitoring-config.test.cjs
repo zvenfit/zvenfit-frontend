@@ -64,6 +64,59 @@ test('dashboard exposes the canonical one-hour INFO and ERROR log links', () => 
   assert.notEqual(quickAccess.links[0].url, quickAccess.links[1].url);
 });
 
+// «Состояние production» must list every production alert of the club and nothing else (#120).
+// The selector is parsed into `label = "value"` filters: exactly application, environment and id,
+// each once. The id allowlist bounds the zone and is compared with config.alerts as a set, so a
+// foreign ID, a missing or duplicate alert, an extra filter (`id =~ …`, `service = …`) or a missing
+// one fails. Live exports from the Monium JSON editor also carry `alertList.widgetScope: "projectId"`
+// and an outer `widget: "alertList"` (the first export on 16.08 and the live exports of 07.12 had
+// them); on 08.12 the zone showed only the club alerts, so these fields are not checked here.
+const statusZoneExpectedIds = () => config.alerts.map(alert => `${config.project}_${alert.id}`);
+
+function statusZoneFilters(selectors) {
+  const body = /^\{(.*)\}$/s.exec(selectors.trim())?.[1];
+  assert.ok(body, `status zone selector is not a {…} filter list: ${selectors}`);
+  const filters = new Map();
+  for (const part of body.split(',')) {
+    const filter = /^\s*([\w.]+)\s*=\s*"([^"]*)"\s*$/.exec(part);
+    assert.ok(filter, `status zone selector has an unsupported filter: ${part.trim()}`);
+    assert.ok(!filters.has(filter[1]), `status zone selector repeats the ${filter[1]} filter`);
+    filters.set(filter[1], filter[2]);
+  }
+  return filters;
+}
+
+function assertStatusZoneMatchesConfig(selectors) {
+  const { id, ...scope } = Object.fromEntries(statusZoneFilters(selectors));
+  assert.deepEqual(scope, { application: 'zvenfit-frontend', environment: 'production' });
+  assert.ok(id !== undefined, 'status zone selector has no id filter');
+  const ids = id.split('|');
+  assert.equal(new Set(ids).size, ids.length, 'status zone allowlist has duplicate alert IDs');
+  assert.deepEqual([...ids].sort(), statusZoneExpectedIds().sort());
+}
+
+test('status zone check rejects foreign, missing or duplicate alert IDs and extra filters', () => {
+  const expected = statusZoneExpectedIds();
+  const selectors = (ids, extra = '') =>
+    `{application = "zvenfit-frontend", environment = "production", id = "${ids.join('|')}"${extra}}`;
+
+  assertStatusZoneMatchesConfig(selectors([...expected].reverse()));
+  for (const [name, invalid] of Object.entries({
+    'foreign zfe_ ID': selectors([...expected, `${config.project}_zfe_retry_worker_heartbeat`]),
+    'foreign zvenfit_estetika_ ID': selectors([
+      ...expected.slice(1),
+      `${config.project}_zvenfit_estetika_storage_errors`,
+    ]),
+    'missing ID': selectors(expected.slice(1)),
+    'duplicate ID': selectors([...expected, expected[0]]),
+    'extra id =~ filter': selectors(expected, ', id =~ ".*"'),
+    'extra service filter': selectors(expected, ', service = "zvenfit-lead-intake"'),
+    'no id filter': '{application = "zvenfit-frontend", environment = "production"}',
+  })) {
+    assert.throws(() => assertStatusZoneMatchesConfig(invalid), assert.AssertionError, name);
+  }
+});
+
 test('native dashboard JSON is restorable and matches critical desired-state invariants', () => {
   assert.deepEqual(config.dashboard.nativeJson, {
     artifact: 'scripts/monitoring.dashboard.json',
@@ -89,14 +142,8 @@ test('native dashboard JSON is restorable and matches critical desired-state inv
   const alertListWidgets = dashboardExport.widgets.filter(widget => widget.alertList);
   assert.equal(alertListWidgets.length, 1);
   const alertList = alertListWidgets[0];
-  const alertIdAllowlist = config.alerts.map(alert => `${config.project}_${alert.id}`).join('|');
-  assert.equal(alertList.widget, undefined);
-  assert.equal(alertList.alertList.widgetScope, undefined);
   assert.equal(alertList.alertList.title, config.dashboard.alertOverview.title);
-  assert.equal(
-    alertList.alertList.selectors,
-    `{application = "zvenfit-frontend", environment = "production", id = "${alertIdAllowlist}"}`,
-  );
+  assertStatusZoneMatchesConfig(alertList.alertList.selectors);
   assert.deepEqual(alertList.position, { x: '0', y: '9', w: '36', h: '5' });
 
   const chartTitles = dashboardExport.widgets

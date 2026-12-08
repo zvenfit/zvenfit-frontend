@@ -384,7 +384,7 @@ Direct gauge с тем же смыслом остаётся на графике 
 Отдельный бот Yandex Cloud важен: он сможет сообщить о проблеме, даже если бот
 заявок потерял токен, доступ к чату или был заблокирован.
 
-Создай семнадцать алертов. Runtime errors и throttling сделаны multialert-ами,
+Создай восемнадцать алертов. Runtime errors и throttling сделаны multialert-ами,
 разложенными по `resource_id`; остальные — обычные алерты. Все дискретные
 application events, включая критические ошибки сохранения и окончательные сбои
 Telegram, считаются через долговечные log aggregates. Direct OTLP оставлен
@@ -607,8 +607,9 @@ C: (A / B) * 100
 Для direct, runtime и diagnostic алертов отсутствие точек обычно считается `OK`.
 Исключение — heartbeat: отсутствие точек считается `Alarm`. Для storage отсутствие
 любой из двух platform metrics считается `Warning`: потеря данных о заполнении базы
-не должна выглядеть как исправное состояние. Во все семнадцать алертов добавь
-оба канала: **ZvenFit · production · Telegram** и
+не должна выглядеть как исправное состояние. Во все алерты, кроме email-only
+`zvenfit_ydb_retries`, `zvenfit_slow_ydb_operations` и `zvenfit_monium_metrics_failures`,
+добавь оба канала: **ZvenFit · production · Telegram** и
 **ZvenFit · production · Email**. В обоих Cloud Functions multialert включи
 декомпозицию по `resource_id` и группировку уведомлений.
 
@@ -811,7 +812,8 @@ folder-level viewer role, а неподдерживаемый private UI API в 
 `scripts/monitoring.dashboard.json`. Он получен штатной командой Monium
 **Настройки → JSON → Без diff** и может быть вставлен в тот же диалог для
 восстановления или переноса борды. Перед **Применить** обязательно проверить
-встроенный diff: import изменяет live-борду целиком. После согласованного ручного
+встроенный diff: import изменяет live-борду целиком; после **Применить** нажать
+**Сохранить** (дискета). После согласованного ручного
 изменения live-борды JSON экспортируется повторно, проверяется на секреты и
 персональные данные и коммитится вместе с соответствующим изменением
 `scripts/monitoring.config.json`. Экспорт не включает alerts, log metrics и
@@ -819,8 +821,8 @@ notification channels.
 
 Для вызовов, runtime errors и latency используй готовые service dashboards
 Cloud Functions. В отдельный компактный dashboard добавь ключевые error counters,
-heartbeat, размер и возраст Telegram-очереди, а также виджеты статуса семнадцати
-алертов. Диагностический график **Cloud Functions: длительность p95** использует managed
+heartbeat, размер и возраст Telegram-очереди, а также статусную зону со всеми production-алертами
+клуба. Диагностический график **Cloud Functions: длительность p95** использует managed
 histogram `duration_ms_histogram`, функцию `histogram_percentile(95, ...)` и
 разбивку по `resource_id`. Он заменяет прежний max duration: p95 лучше отражает
 типичную деградацию и не поднимается от единственного выброса. Для YDB отдельно
