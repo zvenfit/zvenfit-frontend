@@ -5,6 +5,7 @@ import { runRetryWorker, type RetryWorkerResult } from './notification/worker';
 
 import type { FunctionContext, HandlerDependencies, HttpEvent, HttpResponse, JsonObject, LoggerLike } from './types';
 
+const LOG_WRITE_FAILED_EVENT = 'lead_intake_log_write_failed';
 const TIMER_EVENT_TYPE = 'yandex.cloud.events.serverless.triggers.TimerMessage';
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 
@@ -25,6 +26,76 @@ function requestBodyBytes(event: HttpEvent): number {
   return event.isBase64Encoded ? Buffer.from(event.body, 'base64').byteLength : Buffer.byteLength(event.body, 'utf8');
 }
 
+// Telemetry must never change the client response (#144, docs/backend-architecture.md
+// rule 6). The logger is created inside this guard; every write that throws is
+// dropped and counted, so a broken logger cannot turn a saved lead into a 503
+// or fail the retry worker, the rate limiter or the metrics flush.
+interface GuardedLogger extends LoggerLike {
+  readonly created: boolean;
+  readonly failedWrites: number;
+}
+
+function guardLogger(dependencies: HandlerDependencies, context?: FunctionContext): GuardedLogger {
+  let base: LoggerLike | null = null;
+  try {
+    base = dependencies.loggerFactory(context);
+  } catch {
+    base = null;
+  }
+  let failedWrites = 0;
+  const write =
+    (method: 'error' | 'info' | 'warn') =>
+    (fields: JsonObject, message?: string): void => {
+      try {
+        base?.[method]?.(fields, message);
+      } catch {
+        failedWrites += 1;
+      }
+    };
+
+  return {
+    created: base !== null,
+    get failedWrites() {
+      return failedWrites;
+    },
+    error: write('error'),
+    // Optional methods stay absent when the logger lacks them, as callers check them.
+    ...(base === null || base.info ? { info: write('info') } : {}),
+    ...(base === null || base.warn ? { warn: write('warn') } : {}),
+  };
+}
+
+// Path for the failure response (503). When the primary record is lost — the
+// logger could not be created or threw while writing — one fixed diagnostic
+// event without request data goes to the fallback output. A successful or
+// normally recorded call writes nothing extra.
+function recordStorageFailure(
+  dependencies: HandlerDependencies,
+  logger: GuardedLogger,
+  leadId: string,
+  error: unknown,
+): void {
+  const failedBefore = logger.failedWrites;
+  let recorded = logger.created;
+  try {
+    logDeliveryFailure(logger, 'lead_storage_error', leadId, error, {
+      attempts: 0,
+      fallbackCode: 'storage_error',
+      retriable: true,
+    });
+  } catch {
+    recorded = false;
+  }
+  if (recorded && logger.failedWrites === failedBefore) {
+    return;
+  }
+  try {
+    dependencies.logFailureFallback(LOG_WRITE_FAILED_EVENT);
+  } catch {
+    // The failure is already reflected in the HTTP status.
+  }
+}
+
 function logBlockedSubmission(logger: LoggerLike, reason: string): void {
   const event = 'lead_submission_blocked';
   logger.warn?.({ event, reason }, event);
@@ -33,7 +104,7 @@ function logBlockedSubmission(logger: LoggerLike, reason: string): void {
 async function persistLead(
   body: JsonObject,
   dependencies: HandlerDependencies,
-  logger: LoggerLike,
+  logger: GuardedLogger,
   headers: Record<string, string>,
   sourceIp: string,
 ): Promise<HttpResponse> {
@@ -88,11 +159,7 @@ async function persistLead(
 
     return jsonResponse(202, { ok: true, lead_id: lead.leadId, notification: notificationStatus }, headers);
   } catch (error) {
-    logDeliveryFailure(logger, 'lead_storage_error', lead.leadId, error, {
-      attempts: 0,
-      fallbackCode: 'storage_error',
-      retriable: true,
-    });
+    recordStorageFailure(dependencies, logger, lead.leadId, error);
 
     return jsonResponse(503, { ok: false, error: 'storage_unavailable' }, headers);
   }
@@ -100,9 +167,8 @@ async function persistLead(
 
 export function createHandler(dependencies: HandlerDependencies): CloudHandler {
   return async (event, context) => {
-    const baseLogger = dependencies.loggerFactory(context);
-    const metrics = dependencies.metricsFactory(context, baseLogger);
-    const logger = baseLogger;
+    const logger = guardLogger(dependencies, context);
+    const metrics = dependencies.metricsFactory(context, logger);
 
     try {
       if (isTimerEvent(event)) {
