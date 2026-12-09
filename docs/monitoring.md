@@ -375,11 +375,12 @@ Direct gauge с тем же смыслом остаётся на графике 
 - для обоих каналов включи статусы `Alarm`, `Warning`, `OK` и повтор каждые
   30 минут, пока алерт остаётся активным.
 
-Исключение — `zvenfit_monium_metrics_failures`: только email для статусов
-`Alarm`, `Warning`, `OK`, повтор отключён значением `0s` и отображается как
-«Никогда». Уровень карточки остаётся `Info`: отдельного уровня `Warning` в этом
-поле Monium нет. Поломка direct telemetry остаётся видимой, но не будит как
-отказ пользовательского или бизнес-процесса.
+Исключения — `zvenfit_monium_metrics_failures`, `zvenfit_ydb_retries` и
+`zvenfit_slow_ydb_operations`: только email для статусов `Alarm`, `Warning`, `OK`,
+повтор отключён значением `0s` и отображается как «Никогда». Уровень карточки
+остаётся `Info`: отдельного уровня `Warning` в этом поле Monium нет. Эти сигналы
+диагностические (поломка direct telemetry, повторы и медленные операции YDB): они
+остаются видимыми, но не будят как отказ пользовательского или бизнес-процесса.
 
 Отдельный бот Yandex Cloud важен: он сможет сообщить о проблеме, даже если бот
 заявок потерял токен, доступ к чату или был заблокирован.
@@ -401,8 +402,8 @@ Functions, storage alert — две автоматические метрики 
 | `zvenfit_function_throttles`          | `functions_throttles` for three production functions | `sum` | `> 0` | `> 0.5` | 5m | 30s | OK |
 | `zvenfit_schedule_runtime_errors`     | log aggregate `zvenfit_schedule_runtime_errors_1m` | `max` |   `> 0` | `> 0.5` |     5m |    3m | OK      |
 | `zvenfit_schedule_cancellations`      | log aggregate `zvenfit_schedule_client_cancellations_5m` | `sum` | `> 0` | `> 9.5` |    10m |    3m | OK      |
-| `zvenfit_ydb_retries`                 | log aggregate `zvenfit_ydb_retries_5m`       | `sum`    | `> 4.5` | `> 5.5` |    10m |    3m | OK      |
-| `zvenfit_slow_ydb_operations`         | log aggregate `zvenfit_ydb_slow_operations_5m` | `sum`  | `> 1.5` | `> 2.5` |    10m |    3m | OK      |
+| `zvenfit_ydb_retries`                 | log aggregate `zvenfit_ydb_retries_5m`; email only, no repeat | `sum`    | `> 4.5` | `> 5.5` |    10m |    3m | OK      |
+| `zvenfit_slow_ydb_operations`         | log aggregate `zvenfit_ydb_slow_operations_5m`; email only, no repeat | `sum`  | `> 1.5` | `> 2.5` |    10m |    3m | OK      |
 | `zvenfit_rate-limited_leads`          | log aggregate `zvenfit_lead_rate_limited_5m` | `sum`    |   `> 0` |   `> 5` |    10m |    3m | OK      |
 | `zvenfit_persisted_leads_volume`      | log aggregate `zvenfit_leads_persisted_5m`   | `sum`    |  `> 10` |  `> 20` |    10m |    3m | OK      |
 | `zvenfit_retry_worker_deferred`       | log aggregate `zvenfit_retry_worker_deferred_1m` | `sum` | `> 2` | `> 2.5` | 10m | 3m | OK |
@@ -629,8 +630,9 @@ bash scripts/test-monitoring-alerts.sh --confirm
 `zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`: их
 селекторы проверяются по сохранённым platform logs. Намеренно ронять production-
 функции, обрывать клиентские запросы или заполнять production-базу нельзя.
-Исключение — `zvenfit_monium_metrics_failures`: для него проверяется только email,
-а отсутствие Telegram и повторной отправки является ожидаемой конфигурацией.
+Исключения — `zvenfit_monium_metrics_failures`, `zvenfit_ydb_retries` и
+`zvenfit_slow_ydb_operations`: для них проверяется только email, а отсутствие Telegram
+и повторной отправки является ожидаемой конфигурацией.
 
 ## Время доставки заявок
 
@@ -866,10 +868,13 @@ Sessions пока не считаются. Cache/status/bytes/latency
 ## Cost estimate
 
 - Automatic Yandex Cloud metrics and service dashboards: free.
-- Twelve log-derived metrics at one point per window: well below `1 RUB/month`
-  at the current cardinality.
-- Sixteen continuously evaluated alerts: about `17.30 RUB/month` at the current
-  tariff of `1.5 RUB / 1000 alert-hours`.
+- Sixteen log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
+  no separate price for them; log ingest is billed by written volume.
+- Eighteen alerts: sixteen regular ones and two multi-alerts decomposed by
+  `resource_id` over three functions. With all six sub-alerts evaluated all
+  month, `22 × 24 × 30 / 1000 × 1.5 ≈ 23.76 RUB/month` at
+  `1.5 RUB / 1000 alert-hours` (price since 18.06.2026). The page bills alerts
+  "или подалертов" in alert-hours and has no separate rule for multi-alerts.
 - Telegram and email notification channels: no separate charge; SMS and calls
   are not enabled.
 - Cloud Logging retains 14 days. Storage cost must be checked against actual
