@@ -122,6 +122,10 @@ if ! yc serverless function get --name="${FUNCTION_NAME}" >/dev/null 2>&1; then
     exit 1
   fi
   yc serverless function create --name="${FUNCTION_NAME}"
+  if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "production" ]]; then
+    # Monium selectors pin the cloud ID of the production function (docs/monitoring.md, Fitbase errors).
+    echo "::warning::deploy-fitbase-schedule: created ${FUNCTION_NAME} with a new cloud ID; update resource_id in the Monium schedule selectors (docs/monitoring.md, «3. Fitbase errors»)"
+  fi
 fi
 
 if ! yc serverless function list-access-bindings --name="${FUNCTION_NAME}" --format=json |

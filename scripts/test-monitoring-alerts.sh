@@ -12,7 +12,7 @@ fi
 
 if [[ "${1:-}" != "--confirm" ]]; then
   echo "Usage: bash scripts/test-monitoring-alerts.sh --confirm" >&2
-  echo "This writes synthetic ERROR records and intentionally triggers production alerts." >&2
+  echo "This writes synthetic records through yc logging write (docs/monitoring.md, alert delivery check)." >&2
   exit 2
 fi
 
@@ -59,4 +59,4 @@ done
 
 echo "test-monitoring-alerts: synthetic events written to ${LOG_GROUP_NAME}"
 echo "The YDB storage alert must be checked against live platform metrics, not synthetic logs."
-echo "Verify Telegram and email delivery, then acknowledge the test alerts in Monitoring."
+echo "Exit code 0 means only that yc accepted the writes: raw logs, metric points and alert delivery are not checked (#124)."

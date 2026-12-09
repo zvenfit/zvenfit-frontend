@@ -126,10 +126,14 @@ Monium может перегенерировать внутренние UUID э�
 `resource_id` (облачный ID функции, а не имя из таблицы Taxonomy). Имя события
 приходит в `message`. Селекторы ниже — production-функций.
 
-Метрики по логам и селекторы в [`monitoring.md`](monitoring.md) и
+Метрики по логам в [`monitoring.md`](monitoring.md) и
 [`scripts/monitoring.config.json`](../scripts/monitoring.config.json), кроме
 `zvenfit_retry_worker_log_heartbeat_v2_1m` и `zvenfit_fitbase_errors_5m`, пока
-читают `service="default"` и `meta.*`, поэтому их агрегаты пусты. Селекторы
+читают `service="default"`, где записей нет (см. выше), поэтому их агрегаты пусты. Прикладные
+метрики дополнительно фильтруют по `meta.*`, а две метрики расписания
+(`zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_client_cancellations_5m`) —
+по `resource_type`, `resource_id`, `level` и `message`: при разборе пустого ряда
+начинать с источника, а не с отсутствующей метки. Селекторы
 ниже предназначены для ручного поиска и не меняют desired state агрегатов.
 
 Компонент выбирается меткой `resource_id` production-функции, а не подстрокой

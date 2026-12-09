@@ -143,15 +143,28 @@ test('native dashboard JSON is restorable and matches critical desired-state inv
   assert.doesNotMatch(dashboardExportText, /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i);
 });
 
+// Every label filter of a Monium selector, with any documented operator (=, !=, ==, !==, =~, !~, =*, !=*,
+// >, >=, <, <=) and a single-quoted, double-quoted or bare value.
+function selectorFilters(selector) {
+  const pattern = /([\w.-]+)\s*(!==|==|!=\*|!=|=~|!~|=\*|>=|<=|=|>|<)\s*(?:(["'])(.*?)\3|([^\s,})]+))/g;
+  return [...selector.matchAll(pattern)].map(match => ({
+    label: match[1],
+    operator: { '==': '=', '!==': '!=' }[match[2]] || match[2],
+    value: match[4] ?? match[5],
+  }));
+}
+
 test('dashboard log-aggregate filters are preserved by each metric grouping', () => {
   const metricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
 
-  for (const widget of dashboardExport.widgets.filter(item => item.widget === 'multiSourceChart')) {
+  for (const widget of dashboardExport.widgets.filter(item => item.multiSourceChart)) {
     for (const target of widget.multiSourceChart.targets || []) {
-      if (!target.query?.includes('service = "logging_aggregates"')) continue;
+      const filters = selectorFilters(target.query || '');
+      if (!filters.some(item => item.label === 'service' && item.value === 'logging_aggregates')) continue;
 
-      const metricNames = target.query.match(/name = "([^"]+)"/)?.[1].split('|') || [];
-      const filteredMetadata = [...target.query.matchAll(/(meta\.[a-z_]+) = /g)].map(match => match[1]);
+      const metricNames = filters.find(item => item.label === 'name')?.value.split('|') || [];
+      assert.ok(metricNames.length > 0, `${widget.multiSourceChart.title} reads a log aggregate without a name filter`);
+      const filteredMetadata = filters.map(item => item.label).filter(label => label.startsWith('meta.'));
 
       for (const metricName of metricNames) {
         const metric = metricsById.get(metricName);
@@ -538,9 +551,27 @@ test('Fitbase alert uses the application error aggregate because the handler cat
   const alert = config.alerts.find(item => item.id === 'zvenfit_fitbase_errors');
 
   assert.equal(alert.metricId, 'zvenfit_fitbase_errors_5m');
-  assert.match(alert.metricSelector, /service="logging_aggregates"/);
-  assert.match(alert.metricSelector, /name="zvenfit_fitbase_errors_5m"/);
-  assert.equal(alert.delay, '3m');
+  // The aggregate has no grouping, so its output series carries no meta.* labels: any meta.* filter
+  // in the alert query would match nothing, and noData: OK would hide the miss.
+  assert.equal(
+    alert.metricSelector,
+    '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_fitbase_errors_5m"}',
+  );
+  const { aggregation, operator, warning, alarm, window, delay, noData, notificationChannelIds } = alert;
+  assert.deepEqual(
+    { aggregation, operator, warning, alarm, window, delay, noData, notificationChannelIds },
+    {
+      aggregation: 'max',
+      operator: '>',
+      warning: 0,
+      alarm: 0.5,
+      window: '10m',
+      delay: '3m',
+      noData: 'OK',
+      notificationChannelIds: undefined,
+    },
+  );
+  assert.ok(monitoringDocs.includes(alert.metricSelector), 'docs/monitoring.md shows another Fitbase alert selector');
 
   // Selector verified on the staging stand in #122 (500 and 502: one record and one point each, 200: none);
   // only the project and the function ID differ. Records in __serverless-functions__ carry no
@@ -565,6 +596,30 @@ test('Fitbase alert uses the application error aggregate because the handler cat
   assert.equal(resourceId(metric.selector), resourceId(scheduleRuntime.selector));
   assert.ok(monitoringDocs.includes(metric.selector), 'docs/monitoring.md shows another Fitbase selector');
   assert.match(source, /catch \(error\)[\s\S]*failurePolicy\.unavailableEvent[\s\S]*jsonResponse\(502/);
+});
+
+test('alerts over log aggregates read their own aggregate and filter only by labels it emits', () => {
+  const metricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
+  for (const alert of config.alerts.filter(item => metricsById.has(item.metricId))) {
+    const metric = metricsById.get(alert.metricId);
+    const filters = selectorFilters(alert.metricSelector);
+    const exact = label =>
+      filters.filter(item => item.label === label && item.operator === '=').map(item => item.value);
+    assert.deepEqual(exact('project'), [config.project], alert.id);
+    assert.deepEqual(exact('cluster'), ['default'], alert.id);
+    assert.deepEqual(exact('service'), ['logging_aggregates'], alert.id);
+    assert.deepEqual(exact('name'), [metric.id], `${alert.id} reads another aggregate`);
+    const other = filters
+      .map(item => item.label)
+      .filter(item => !['project', 'cluster', 'service', 'name'].includes(item))
+      .concat(alert.decomposeBy || []);
+    for (const label of other) {
+      assert.ok(
+        metric.grouping.includes(label),
+        `${alert.id} filters ${metric.id} by ${label}, which its grouping does not emit`,
+      );
+    }
+  }
 });
 
 test('retry worker health covers missing heartbeats, delivery backlog, and trigger failures', () => {
@@ -867,19 +922,72 @@ test('native dashboard import and manual resource provisioning are explicit', ()
   });
 });
 
-test('monitoring smoke script requires confirmation and covers every application log metric', () => {
+function runSmokeWithStubCli(args = ['--confirm']) {
+  const { spawnSync } = require('node:child_process');
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zvenfit-smoke-'));
+  try {
+    const callsFile = path.join(dir, 'calls.jsonl');
+    // Stub yc: records each call's arguments and writes nothing to the cloud.
+    const recorder = path.join(dir, 'record.cjs');
+    fs.writeFileSync(
+      recorder,
+      `require('fs').appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`,
+    );
+    fs.writeFileSync(path.join(dir, 'yc'), `#!/bin/sh\nexec '${process.execPath}' '${recorder}' "$@"\n`, {
+      mode: 0o755,
+    });
+    const result = spawnSync('bash', [path.join(ROOT, 'scripts/test-monitoring-alerts.sh'), ...args], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      // Only these variables: no inherited BASH_ENV, exported shell functions (BASH_FUNC_yc%%) or YC_* credentials.
+      env: { PATH: `${dir}${path.delimiter}${process.env.PATH}`, HOME: dir, NODE_ENV: 'production' },
+    });
+    const lines = fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf8').split('\n') : [];
+    const calls = lines.filter(Boolean).map(line => JSON.parse(line));
+    return { result, calls };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('monitoring smoke script requires confirmation and writes the events of every synthetic log metric', () => {
   assert.match(smokeScript, /\$\{1:-\}.*--confirm/);
 
+  const { result, calls } = runSmokeWithStubCli();
+  assert.equal(result.status, 0, result.stderr);
+  const option = (args, name) => args.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+  assert.ok(calls.length > 0);
+  for (const args of calls) assert.deepEqual(args.slice(0, 2), ['logging', 'write']);
+  const messages = calls.map(args => option(args, 'message'));
+  const payloads = calls.map(args => JSON.parse(option(args, 'json-payload')));
+
   for (const metric of config.logMetrics.filter(item => item.synthetic !== false)) {
-    assert.equal(
-      metric.events.some(event => new RegExp(`\\b${event}\\b`).test(smokeScript)),
-      true,
+    assert.ok(
+      metric.events.some(event => messages.includes(event)),
       `${metric.id} is missing from smoke test`,
     );
   }
+  assert.ok(payloads.some(payload => payload.event === 'lead_submission_blocked' && payload.reason === 'rate_limit'));
+  for (const payload of payloads) assert.equal(payload.synthetic, true);
+  // Fitbase is covered by the stand (#122): no write may carry its events.
+  assert.deepEqual(
+    messages.filter(message => /^fitbase_schedule_/.test(message)),
+    [],
+  );
+  assert.ok(payloads.every(payload => !/^fitbase_schedule_/.test(payload.event)));
+  assert.ok(messages.every(Boolean), 'every yc call passes --message=<event>');
+  assert.doesNotMatch(JSON.stringify(calls), /fitbase_schedule_/);
+  assert.doesNotMatch(
+    smokeScript.replace(/(^|\s)#.*$/gm, '$1'),
+    /fitbase_schedule_/,
+    'a branch not run here writes a Fitbase event',
+  );
+  assert.match(monitoringDocs, new RegExp(`(?<!\\d)${calls.length}\\s+синтетических записей`));
 
-  assert.match(smokeScript, /reason\\?":\\?"rate_limit/);
-  assert.doesNotMatch(smokeScript, /fitbase_schedule_/);
+  const unconfirmed = runSmokeWithStubCli([]);
+  assert.equal(unconfirmed.result.status, 2);
+  assert.deepEqual(unconfirmed.calls, []);
 });
 
 

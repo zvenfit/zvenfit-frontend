@@ -14,8 +14,8 @@
 > Этот JSON охватывает только саму борду: виджеты, запросы, заголовки и layout.
 > Log metrics, notification channels и alert rules остаются console-managed, потому что
 > dashboard JSON их не содержит. `scripts/monitoring.config.json` фиксирует их точный
-> desired state, а `scripts/test-monitoring-alerts.sh` проверяет application log metrics
-> синтетическими событиями.
+> desired state. `scripts/test-monitoring-alerts.sh` пишет синтетические события
+> application log metrics, но доставку сейчас не подтверждает (см. «Проверка доставки алертов»).
 > Метрики platform runtime проверяются только по реальным техническим логам: намеренно ронять
 > production-функции для теста нельзя.
 
@@ -204,6 +204,31 @@ production-функции расписания в `resource_id`. Тот же с�
 Запись первого вызова 500 в Monium не нашли, причина не установлена. Ошибку
 без основной записи агрегат не считает: запасная строка
 `fitbase_schedule_log_write_failed` в селектор не входит.
+
+Проверка в production перед правкой live-агрегата, результаты — в
+[#122](https://github.com/zvenfit/zvenfit-frontend/issues/122):
+
+1. Тот же селектор без `source` и `message` за весь срок хранения находит записи
+   production-функции (строки сборки версии или вызов при открытии `/raspisanie`):
+   каталог и ID верны. Записей нет — не править, разобрать ID.
+2. Полный селектор в raw logs за весь срок хранения. Нет записей — записать окно
+   поиска и что срабатывание на production-записи не проверено; на этом проверка
+   закрыта. Есть записи (естественная ошибка) — записать их время и версию функции:
+   они подтверждают селектор.
+3. Для ошибки после правки: одна точка агрегата не позже 3 минут после конца её
+   пятиминутного окна, как на стенде. Точки нет — записать в #122 время записи и
+   сверить карточку агрегата с Git.
+
+Если production-функцию `zvenfit-fitbase-schedule` пересоздадут
+(`deploy-fitbase-schedule.sh` создаёт отсутствующую функцию под тем же именем, у
+новой другой облачный ID), сверить ID в консоли (Cloud Functions → функция →
+Обзор) и обновить `resource_id` в селекторах `zvenfit_fitbase_errors_5m`,
+`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`:
+консоль Monium, `monitoring.config.json`, этот документ, ручные селекторы в
+[`monitoring-operations.md`](monitoring-operations.md#готовые-селекторы-raw-logs) и
+ожидания в `scripts/__tests__/monitoring-config.test.cjs` (три места).
+Иначе агрегаты читают старую функцию, а при `noData: OK` алерты остаются в `OK`
+и пропускают ошибки новой. После обновления — шаг 1 выше с новым ID.
 
 ### 4. YDB retries
 
@@ -629,26 +654,31 @@ C: (A / B) * 100
 
 ## Проверка доставки алертов
 
-Скрипт ниже пишет синтетические записи без персональных данных и проверяет raw
-logs и диагностические log metrics. Запускай скрипт только при явной проверке
-каналов доставки:
+Доставку каналов проверяй по истории алертов на реальном переходе `Alarm`,
+`Warning` или `OK`: у Telegram и email статус `Success`, сообщение есть в чате
+алертов и в почтовом ящике. Исключения — `zvenfit_monium_metrics_failures`,
+`zvenfit_ydb_retries` и `zvenfit_slow_ydb_operations`: для них проверяется только
+email, а отсутствие Telegram и повторной отправки является ожидаемой конфигурацией.
+Намеренно ронять production-функции, обрывать клиентские запросы или заполнять
+production-базу нельзя.
 
-```bash
-bash scripts/test-monitoring-alerts.sh --confirm
-```
-
-Доставку каналов проверяй по истории алертов: и Telegram, и email должны иметь
-`Success` для переходов `Alarm`, `Warning` и `OK`. Синтетический smoke не покрывает
-`zvenfit_fitbase_errors_5m`: записи `yc logging write` не несут `resource_id`
-production-функции, которого требует его селектор; селектор проверен на стенде
-([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122)), отказ smoke от
-`yc logging write` — [#124](https://github.com/zvenfit/zvenfit-frontend/issues/124).
-Не покрывает он и `zvenfit_schedule_runtime_errors_1m` с
-`zvenfit_schedule_client_cancellations_5m`: их селекторы проверяются по
-сохранённым platform logs. Намеренно ронять production-функции, обрывать
-клиентские запросы или заполнять production-базу нельзя.
-Исключение — `zvenfit_monium_metrics_failures`: для него проверяется только email,
-а отсутствие Telegram и повторной отправки является ожидаемой конфигурацией.
+`bash scripts/test-monitoring-alerts.sh --confirm` пишет через `yc logging write`
+39 синтетических записей без персональных данных — события семи метрик, у которых
+`synthetic` не `false`. Код выхода `0` значит только, что `yc` принял записи:
+скрипт не читает raw logs, точки метрик и историю доставки. Для проверки доставки
+его сейчас не запускают. По Git (`filters` в `monitoring.config.json`) эти семь
+метрик требуют `meta.service="zvenfit-lead-intake"`, а в payload записей поля
+`service` нет. В селекторах разделов 1–8 «Метрики по логам» выше `meta.service`
+нет; какой вариант в консоли, покажет drift-check по live-снимку. Даже совпадение ничего не скажет о
+production: скрипт пишет в группу `default`, а записей приложения в
+`service="default"` за 27.10–26.11.2026 не было, они идут в
+`__serverless-functions__`. Новый маршрут smoke —
+[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124).
+Записи не несут `resource_id` production-функций и не попадают в `zvenfit_fitbase_errors_5m`
+(селектор проверен на стенде,
+[#122](https://github.com/zvenfit/zvenfit-frontend/issues/122)).
+`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`
+проверяются по сохранённым platform logs.
 
 ## Время доставки заявок
 
@@ -810,7 +840,9 @@ labels, notification channels и структуру dashboard. Для агрег
 функций в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`
 и `zvenfit_fitbase_errors_5m`) в снимке указывай
 `sourceType: "serverless-functions-log"`, `selector` дословно из консоли
-(порядок меток важен) и `grouping: []`.
+(порядок меток важен) и `grouping: []`. В записи `zvenfit_fitbase_errors_5m` из
+снимка до #146 также удали `filters` и задай `synthetic: false`, иначе drift-check
+покажет оба поля.
 
 - exit code `0` — snapshot совпадает с desired state;
 - exit code `1` — найден drift, отличия перечислены по resource ID и полю;
