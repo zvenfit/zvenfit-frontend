@@ -154,6 +154,50 @@ function selectorFilters(selector) {
   }));
 }
 
+// Mandatory labels of a log-aggregate query: each must occur exactly once, as an equality with the expected
+// value (undefined — any value). A second condition on the same label (name="X", name!="X") matches no series.
+function mandatoryLabelProblems(filters, expected) {
+  const problems = [];
+  for (const [label, value] of Object.entries(expected)) {
+    const matches = filters.filter(item => item.label === label);
+    if (matches.length !== 1) {
+      problems.push(`${label}: ${matches.length} conditions, expected exactly one`);
+    } else if (matches[0].operator !== '=') {
+      problems.push(`${label}: operator ${matches[0].operator}, expected =`);
+    } else if (value !== undefined && matches[0].value !== value) {
+      problems.push(`${label}: ${matches[0].value}, expected ${value}`);
+    }
+  }
+  return problems;
+}
+
+test('mandatory label check rejects contradictory, duplicated and non-equality conditions', () => {
+  const expected = { project: 'p', cluster: 'default', service: 'logging_aggregates', name: 'X' };
+  const base = 'project="p", cluster="default", service="logging_aggregates", name="X"';
+  assert.deepEqual(mandatoryLabelProblems(selectorFilters(`{${base}}`), expected), []);
+  assert.deepEqual(mandatoryLabelProblems(selectorFilters(`{${base.replaceAll('="', '=="')}}`), expected), []);
+  for (const extra of [
+    'name!="X"',
+    'name="X"',
+    'project!="p"',
+    'cluster=~"def.*"',
+    'service!=*"aggregates"',
+    "name!=='X'",
+  ]) {
+    assert.notDeepEqual(mandatoryLabelProblems(selectorFilters(`{${base}, ${extra}}`), expected), [], extra);
+  }
+  for (const [label, value] of Object.entries(expected)) {
+    const withoutLabel = `{${base.replace(`${label}="${value}"`, '').replace(/^, |, ,|, $/, ',')}}`;
+    assert.notDeepEqual(mandatoryLabelProblems(selectorFilters(withoutLabel), expected), [], `no ${label}`);
+    const wrongOperator = `{${base.replace(`${label}="${value}"`, `${label}=~"${value}"`)}}`;
+    assert.notDeepEqual(mandatoryLabelProblems(selectorFilters(wrongOperator), expected), [], `${label}=~`);
+    const wrongValue = `{${base.replace(`${label}="${value}"`, `${label}="other"`)}}`;
+    assert.deepEqual(mandatoryLabelProblems(selectorFilters(wrongValue), expected), [
+      `${label}: other, expected ${value}`,
+    ]);
+  }
+});
+
 test('dashboard log-aggregate filters are preserved by each metric grouping', () => {
   const metricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
 
@@ -162,6 +206,16 @@ test('dashboard log-aggregate filters are preserved by each metric grouping', ()
       const filters = selectorFilters(target.query || '');
       if (!filters.some(item => item.label === 'service' && item.value === 'logging_aggregates')) continue;
 
+      assert.deepEqual(
+        mandatoryLabelProblems(filters, {
+          project: config.project,
+          cluster: 'default',
+          service: 'logging_aggregates',
+          name: undefined,
+        }),
+        [],
+        `${widget.multiSourceChart.title}: ${target.query}`,
+      );
       const metricNames = filters.find(item => item.label === 'name')?.value.split('|') || [];
       assert.ok(metricNames.length > 0, `${widget.multiSourceChart.title} reads a log aggregate without a name filter`);
       const filteredMetadata = filters.map(item => item.label).filter(label => label.startsWith('meta.'));
@@ -598,17 +652,38 @@ test('Fitbase alert uses the application error aggregate because the handler cat
   assert.match(source, /catch \(error\)[\s\S]*failurePolicy\.unavailableEvent[\s\S]*jsonResponse\(502/);
 });
 
+test('docs show every pinned log selector verbatim and only pinned function IDs', () => {
+  const operationsDocs = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
+  const pinned = config.logMetrics.filter(item => item.selector);
+  for (const metric of pinned) {
+    assert.ok(monitoringDocs.includes(metric.selector), `docs/monitoring.md shows another ${metric.id} selector`);
+  }
+  const ids = new Set(pinned.map(item => item.selector.match(/resource_id="([^"]+)"/)?.[1]).filter(Boolean));
+  for (const [name, text] of [
+    ['docs/monitoring.md', monitoringDocs],
+    ['docs/monitoring-operations.md', operationsDocs],
+  ]) {
+    for (const [, id] of text.matchAll(/resource_id="([a-z0-9]{20})"/g)) {
+      assert.ok(ids.has(id), `${name}: resource_id="${id}" is not pinned in monitoring.config.json`);
+    }
+  }
+});
+
 test('alerts over log aggregates read their own aggregate and filter only by labels it emits', () => {
   const metricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
   for (const alert of config.alerts.filter(item => metricsById.has(item.metricId))) {
     const metric = metricsById.get(alert.metricId);
     const filters = selectorFilters(alert.metricSelector);
-    const exact = label =>
-      filters.filter(item => item.label === label && item.operator === '=').map(item => item.value);
-    assert.deepEqual(exact('project'), [config.project], alert.id);
-    assert.deepEqual(exact('cluster'), ['default'], alert.id);
-    assert.deepEqual(exact('service'), ['logging_aggregates'], alert.id);
-    assert.deepEqual(exact('name'), [metric.id], `${alert.id} reads another aggregate`);
+    assert.deepEqual(
+      mandatoryLabelProblems(filters, {
+        project: config.project,
+        cluster: 'default',
+        service: 'logging_aggregates',
+        name: metric.id,
+      }),
+      [],
+      `${alert.id}: ${alert.metricSelector}`,
+    );
     const other = filters
       .map(item => item.label)
       .filter(item => !['project', 'cluster', 'service', 'name'].includes(item))

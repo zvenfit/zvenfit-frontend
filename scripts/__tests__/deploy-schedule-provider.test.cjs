@@ -97,3 +97,208 @@ test('stand selects a fixed stand entrypoint per fault and never passes runtime 
     /FUNCTION_INVOKER_MODE\}" != "public" \]\]; then\n  node "\$\{ROOT_DIR\}\/scripts\/assert-private-http\.cjs"/,
   );
 });
+
+// Runs the whole deploy against stub yc and npm in a copy of the repo layout: nothing reaches the cloud.
+function runStubbedDeploy({ environment = 'production', exists = true, functionId, config }) {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-schedule-'));
+  try {
+    const bin = path.join(root, 'bin');
+    const schedule = path.join(root, 'functions/fitbase-schedule');
+    for (const dir of ['build', 'build-staging', 'build-stand']) {
+      fs.mkdirSync(path.join(schedule, dir), { recursive: true });
+    }
+    fs.mkdirSync(bin);
+    fs.mkdirSync(path.join(root, 'scripts'));
+    for (const file of [
+      'deploy-fitbase-schedule.sh',
+      'verify-function-invoker.cjs',
+      'verify-schedule-function-id.cjs',
+    ]) {
+      fs.copyFileSync(path.resolve(__dirname, '..', file), path.join(root, 'scripts', file));
+    }
+    fs.writeFileSync(path.join(root, 'scripts/monitoring.config.json'), JSON.stringify(config));
+    // The private boundary probe makes a network request; its own tests cover it.
+    fs.writeFileSync(path.join(root, 'scripts/assert-private-http.cjs'), 'process.exit(0);\n');
+    fs.writeFileSync(path.join(schedule, 'package.json'), '{}');
+    fs.writeFileSync(path.join(schedule, 'package-lock.json'), '{}');
+
+    const state = path.join(root, 'state');
+    if (exists) fs.writeFileSync(`${state}.exists`, '');
+    const bindings = {
+      production: [{ role_id: 'functions.functionInvoker', subject: { type: 'system', id: 'allUsers' } }],
+      staging: [{ role_id: 'functions.functionInvoker', subject: { type: 'serviceAccount', id: 'gateway-sa' } }],
+      stand: [],
+    }[environment];
+    const stub = path.join(root, 'yc-stub.cjs');
+    fs.writeFileSync(
+      stub,
+      `const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(`${state}.calls`)}, args.join(' ') + '\\n');
+if (args[0] === 'config') process.exit(0);
+if (args[2] === 'create') { fs.writeFileSync(${JSON.stringify(`${state}.exists`)}, ''); process.exit(0); }
+if (args[2] === 'get') {
+  if (!fs.existsSync(${JSON.stringify(`${state}.exists`)})) process.exit(1);
+  if (args.includes('--format=json')) process.stdout.write(JSON.stringify({ id: ${JSON.stringify(functionId)}, name: args.find(arg => arg.startsWith('--name=')).slice(7), http_invoke_url: 'https://functions.invalid/x' }));
+  process.exit(0);
+}
+if (args[2] === 'list-access-bindings') { process.stdout.write(${JSON.stringify(JSON.stringify(bindings))}); process.exit(0); }
+if (args[2] === 'version') process.exit(0);
+process.exit(9);
+`,
+    );
+    fs.writeFileSync(path.join(bin, 'yc'), `#!/bin/sh\nexec '${process.execPath}' '${stub}' "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 });
+
+    const result = spawnSync('bash', [path.join(root, 'scripts/deploy-fitbase-schedule.sh')], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${SAFE_PATH}`,
+        DEPLOYMENT_ENVIRONMENT: environment,
+        FUNCTION_INVOKER_MODE: { production: 'public', staging: 'gateway', stand: 'private' }[environment],
+        STAND_FAULT: 'none',
+        YC_GATEWAY_SERVICE_ACCOUNT_ID: 'gateway-sa',
+        FITBASE_API_TOKEN: 'unused',
+        YC_FOLDER_ID: 'folder',
+      },
+    });
+    const calls = fs.existsSync(`${state}.calls`) ? fs.readFileSync(`${state}.calls`, 'utf8') : '';
+    return {
+      ...result,
+      calls,
+      callLines: calls
+        .trim()
+        .split('\n')
+        .map(line => line.replace(/--source-path=\S+/, '--source-path=<tmp>')),
+    };
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const monitoringConfig = require('../monitoring.config.json');
+const PINNED_ID = monitoringConfig.logMetrics
+  .find(item => item.id === 'zvenfit_fitbase_errors_5m')
+  .selector.match(/resource_id="([^"]+)"/)[1];
+const SCHEDULE_METRIC_IDS = [
+  'zvenfit_fitbase_errors_5m',
+  'zvenfit_schedule_runtime_errors_1m',
+  'zvenfit_schedule_client_cancellations_5m',
+];
+const GET = 'serverless function get --name=zvenfit-fitbase-schedule';
+const IAM = 'serverless function list-access-bindings --name=zvenfit-fitbase-schedule --format=json';
+const ORIGINS =
+  '--environment ALLOWED_ORIGINS=https://zvenfit.ru,https://www.zvenfit.ru,https://zvenigorod.zvenfit.ru --environment LOG_LEVEL=info';
+const PRODUCTION_CALLS = [
+  'config set folder-id folder',
+  GET,
+  `${GET} --format=json`,
+  IAM,
+  `serverless function version create --function-name=zvenfit-fitbase-schedule --runtime=nodejs22 --entrypoint=index.handler --memory=128m --execution-timeout=15s --source-path=<tmp> --environment DEPLOYMENT_ENVIRONMENT=production ${ORIGINS} --environment NODE_ENV=production --environment FITBASE_API_TOKEN=unused --environment FITBASE_DOMAIN=zvenfit`,
+  `${GET} --format=json`,
+];
+const PRODUCTION_STDOUT = 'deploy-fitbase-schedule: OK\nSCHEDULE_API_URL=https://functions.invalid/x\n';
+const mismatchWarning = id =>
+  `::warning::deploy-fitbase-schedule: zvenfit-fitbase-schedule has cloud ID ${id}, the Monium schedule selectors read ${PINNED_ID}; update resource_id (docs/monitoring.md, «3. Fitbase errors»)\n`;
+
+test('production deploy compares the existing function ID with the Monium schedule selectors before IAM', () => {
+  const same = runStubbedDeploy({ functionId: PINNED_ID, config: monitoringConfig });
+  assert.equal(same.status, 0, same.stderr);
+  assert.deepEqual(same.callLines, PRODUCTION_CALLS);
+  assert.equal(same.stdout, PRODUCTION_STDOUT);
+
+  // Recreated by an admin under the same name with the right IAM: the create branch is skipped,
+  // the deploy warns and continues.
+  const recreated = runStubbedDeploy({ functionId: 'new-cloud-id', config: monitoringConfig });
+  assert.equal(recreated.status, 0, recreated.stderr);
+  assert.deepEqual(recreated.callLines, PRODUCTION_CALLS);
+  assert.equal(recreated.stdout, mismatchWarning('new-cloud-id') + PRODUCTION_STDOUT);
+});
+
+test('production deploy warns about a function created with a new ID', () => {
+  const created = runStubbedDeploy({ exists: false, functionId: 'new-cloud-id', config: monitoringConfig });
+  assert.equal(created.status, 0, created.stderr);
+  assert.deepEqual(created.callLines, [
+    'config set folder-id folder',
+    GET,
+    'serverless function create --name=zvenfit-fitbase-schedule',
+    ...PRODUCTION_CALLS.slice(2),
+  ]);
+  assert.equal(created.stdout, mismatchWarning('new-cloud-id') + PRODUCTION_STDOUT);
+});
+
+test('staging and stand deploys do not compare the function ID', () => {
+  const staging = runStubbedDeploy({ environment: 'staging', functionId: 'staging-id', config: monitoringConfig });
+  assert.equal(staging.status, 0, staging.stderr);
+  assert.deepEqual(staging.callLines, [
+    'config set folder-id folder',
+    GET,
+    IAM,
+    `serverless function version create --function-name=zvenfit-fitbase-schedule --runtime=nodejs22 --entrypoint=entrypoints/staging.handler --memory=128m --execution-timeout=15s --source-path=<tmp> --tags=staging-live --environment DEPLOYMENT_ENVIRONMENT=staging ${ORIGINS} --environment NODE_ENV=staging`,
+    `${GET} --format=json`,
+  ]);
+  assert.doesNotMatch(staging.stdout, /::warning::/);
+
+  const stand = runStubbedDeploy({ environment: 'stand', functionId: 'stand-id', config: monitoringConfig });
+  assert.equal(stand.status, 0, stand.stderr);
+  assert.equal(stand.callLines.filter(line => line.endsWith('--format=json') && line.includes(' get ')).length, 1);
+  assert.match(stand.calls, /version create .*--tags=stand-none/);
+  assert.doesNotMatch(stand.stdout, /::warning::/);
+});
+
+test('production deploy stops when a schedule selector pins another or no single function ID', () => {
+  // [name, metrics to change, change, expected error]
+  const variants = [];
+  for (const metricId of SCHEDULE_METRIC_IDS) {
+    variants.push([
+      `${metricId}: other ID`,
+      [metricId],
+      selector => selector.replace(PINNED_ID, 'other-id'),
+      /schedule selectors pin different resource_id/,
+    ]);
+    variants.push([
+      `${metricId}: contradiction`,
+      [metricId],
+      selector => selector.replace(/\}$/, `, resource_id!="${PINNED_ID}"}`),
+      new RegExp(`${metricId} must have exactly one condition`),
+    ]);
+  }
+  // The same glob in every selector would still agree between them.
+  variants.push([
+    'all selectors: glob',
+    SCHEDULE_METRIC_IDS,
+    selector => selector.replace(PINNED_ID, `${PINNED_ID.slice(0, 6)}*`),
+    /must have exactly one condition/,
+  ]);
+  for (const [name, metricIds, change, error] of variants) {
+    const broken = structuredClone(monitoringConfig);
+    for (const metricId of metricIds) {
+      const metric = broken.logMetrics.find(item => item.id === metricId);
+      metric.selector = change(metric.selector);
+    }
+    const result = runStubbedDeploy({ functionId: PINNED_ID, config: broken });
+    assert.equal(result.status, 1, name);
+    assert.match(result.stderr, error, name);
+    assert.match(result.stderr, /cannot compare the cloud ID of zvenfit-fitbase-schedule/, name);
+    assert.doesNotMatch(result.calls, /version create/, name);
+  }
+
+  const noId = runStubbedDeploy({ functionId: '', config: monitoringConfig });
+  assert.equal(noId.status, 1);
+  assert.match(noId.stderr, /function JSON has no id/);
+  assert.doesNotMatch(noId.calls, /version create/);
+
+  // Every log metric that pins the schedule function is covered by the deploy check.
+  const verifier = require('node:fs').readFileSync(
+    path.resolve(__dirname, '../verify-schedule-function-id.cjs'),
+    'utf8',
+  );
+  const pinning = monitoringConfig.logMetrics.filter(item => item.selector?.includes(`resource_id="${PINNED_ID}"`));
+  assert.deepEqual(pinning.map(item => item.id).sort(), [...SCHEDULE_METRIC_IDS].sort());
+  for (const metricId of SCHEDULE_METRIC_IDS) {
+    assert.match(verifier, new RegExp(`'${metricId}'`), `${metricId} is not compared by the deploy check`);
+  }
+});
