@@ -36,8 +36,11 @@ updated: 2026-12-08
 - The snapshot covers only the dashboard. Alerts, log metrics and notification
   channels remain described by `scripts/monitoring.config.json` and are managed
   separately.
-- After an intentional live change, export again and commit the server-normalized
-  JSON. Do not hand-maintain Monium-generated UUIDs.
+- After an intentional live change, reload the dashboard, export again and diff it
+  against the pre-change export: expect only your change and threshold IDs; resolve any
+  other difference per step 5 of the
+  [procedure](../docs/monitoring-operations.md#статусная-зона) before committing the
+  server-normalized JSON. Do not hand-maintain Monium-generated UUIDs.
 
 ## Taxonomy and naming
 
