@@ -22,6 +22,7 @@ function claimedLead(): ClaimedLead {
 function dependencies(store: Partial<LeadStore>, overrides: Partial<HandlerDependencies> = {}): HandlerDependencies {
   return {
     loggerFactory: () => ({ error() {}, info() {} }),
+    logFailureFallback: () => {},
     maxAttempts: () => 12,
     metricsFactory: () => ({ recordGauge() {}, async flush() {} }),
     notificationSender: async () => {},

@@ -15,6 +15,7 @@ test('timer exports queue health and heartbeat after a successful retry pass', a
         infoLogs.push(fields);
       },
     }),
+    logFailureFallback: () => {},
     maxAttempts: () => 12,
     metricsFactory: () => ({
       recordGauge(name, value) {

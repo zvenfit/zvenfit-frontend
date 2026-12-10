@@ -1,3 +1,4 @@
+import { writeSync } from 'node:fs';
 import { destination, pino, stdTimeFunctions, type DestinationStream, type Logger } from 'pino';
 
 import type { FunctionContext } from '../types';
@@ -63,10 +64,20 @@ function destinationStream(): DestinationStream {
   return destination({ dest: 1, sync: true });
 }
 
-const logger = createLogger();
+// Created on first use inside the handler's protected logger factory (#144), so
+// an invalid LOG_LEVEL cannot fail the module import.
+let baseLogger: Logger | undefined;
 
 export function createInvocationLogger(context?: FunctionContext, destination?: DestinationStream): Logger {
-  const invocationLogger = destination ? createLogger(destination) : logger;
+  const invocationLogger = destination ? createLogger(destination) : (baseLogger ??= createLogger());
 
   return context?.requestId ? invocationLogger.child({ request_id: context.requestId }) : invocationLogger;
+}
+
+const STDERR_FD = 2;
+
+// One synchronous attempt, no retries: the line carries only the fixed event
+// name, never request data, and a failure here is swallowed by the caller.
+export function writeLogFailureToStderr(event: string): void {
+  writeSync(STDERR_FD, `${JSON.stringify({ level: 'ERROR', message: event, event })}\n`);
 }

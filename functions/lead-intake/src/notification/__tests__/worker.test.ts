@@ -28,6 +28,7 @@ function fixture() {
         flushes += 1;
       },
     }),
+    logFailureFallback: () => {},
     maxAttempts: () => 12,
     retryBatchSize: () => 5,
     now: () => new Date('2026-09-25T10:00:00Z'),
