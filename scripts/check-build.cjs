@@ -328,7 +328,14 @@ function checkClubCard(dist, errors) {
   if (!hashedAsset('klubnaya-karta.v1.css').test(clubCardHtml)) {
     errors.push('club card page-scoped stylesheet is missing its hashed asset');
   }
-  if (!clubCardHtml.includes('data-map-set="chekhova"') || !clubCardHtml.includes('https://yandex.ru/maps/')) {
+  const document = parse(clubCardHtml);
+  const mapRegions = findElements(document, node => attributeValue(node, 'data-map-set') === 'chekhova');
+  const mapsLinks = findElements(document, node => {
+    if (node.tagName !== 'a') return false;
+    const url = URL.parse(attributeValue(node, 'href') ?? '');
+    return url?.origin === 'https://yandex.ru' && url.pathname.startsWith('/maps/') && !url.username && !url.password;
+  });
+  if (mapRegions.length === 0 || mapsLinks.length === 0) {
     errors.push('club card page map must show the club address and a static Maps link');
   }
   if (clubCardCtaCount < 8) {

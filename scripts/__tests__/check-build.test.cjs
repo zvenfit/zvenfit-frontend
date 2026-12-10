@@ -132,6 +132,19 @@ test('a complete build passes in production mode and detects staging from robots
   assert.deepEqual(checkBuild({ dist: stagingDist, sources: SITE_SOURCES }), { mode: 'staging', pages: 8 });
 });
 
+test('the club card requires a Maps link with the exact origin and path', () => {
+  const route = 'klubnaya-karta/index.html';
+  const original = '<a href="https://yandex.ru/maps/-/CDXxMBp-">Карты</a>';
+  for (const replacement of [
+    '<a href="https://example.invalid/maps/">Карты</a>',
+    '<a href="https://yandex.ru/search/">Карты</a>',
+    '<span>https://yandex.ru/maps/-/CDXxMBp-</span>',
+  ]) {
+    const pages = { ...SITE, [route]: SITE[route].replace(original, replacement) };
+    assert.deepEqual(problems(pages), ['club card page map must show the club address and a static Maps link']);
+  }
+});
+
 test('production_activation_defaults_off: explicit staging rejects the production counter', () => {
   const values = { COOKIE_ANALYTICS_MODE: 'metrika', COOKIE_METRIKA_PRODUCTION_ID: '90123451', COOKIE_METRIKA_STAGING_ID: '90123452' };
   const previous = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]));
