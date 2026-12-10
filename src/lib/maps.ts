@@ -30,7 +30,7 @@ export function mapSetForPage(pagePath: string): string {
   return maps.pageSets[pagePath] ?? maps.defaultSet;
 }
 
-function yandexMapUrl(location: LocationConfig): string {
+export function yandexMapUrl(location: LocationConfig): string {
   return (
     location.sameAs?.find(url => url.includes('yandex.ru/maps')) ||
     `https://yandex.ru/maps/?ll=${location.longitude}%2C${location.latitude}&z=16&pt=${location.longitude},${location.latitude},pm2rdm`

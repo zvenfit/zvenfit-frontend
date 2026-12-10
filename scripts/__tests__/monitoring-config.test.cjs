@@ -193,10 +193,15 @@ test('log metrics preserve the live taxonomy required to isolate products and fu
   }
 });
 
-test('every monitored event exists in application code and documentation', () => {
+test('active monitored events exist in application code and historical events stay documented', () => {
   for (const metric of config.logMetrics) {
     for (const event of metric.events || []) {
-      assert.match(source, new RegExp(`['\"]${event}['\"]`), `${event} is missing from code`);
+      const marker = new RegExp(`['"]${event}['"]`);
+      if (event === 'site_page_view') {
+        assert.doesNotMatch(source, marker, 'historical page views must no longer be logged');
+      } else {
+        assert.match(source, marker, `${event} is missing from code`);
+      }
       assert.match(monitoringDocs, new RegExp(`\\b${event}\\b`), `${event} is missing from docs`);
     }
 

@@ -158,29 +158,6 @@ document.addEventListener('DOMContentLoaded', function () {
     form.setAttribute('aria-busy', String(isSubmitting));
   }
 
-  function trackFormEvent(event) {
-    try {
-      window.__ZVENFIT_ANALYTICS?.track(event, { form_type: 'lead' });
-    } catch {
-      // Analytics must not interrupt form handling.
-    }
-  }
-
-  function trackSubmission(data) {
-    // Honeypot responses have ok: true but no persisted lead ID.
-    if (data.ok === true && typeof data.lead_id === 'string' && data.lead_id.trim()) {
-      trackFormEvent('form_submitted');
-    }
-  }
-
-  // Native implicit submission (Enter) also activates this button. Click runs
-  // before constraint validation; tracking submit as well would count it twice.
-  submitButton?.addEventListener('click', function () {
-    if (!requestPending && !submitButton.disabled) {
-      trackFormEvent('form_submit_attempt');
-    }
-  });
-
   serviceSelect?.addEventListener('change', syncContactFields);
   syncContactFields();
 
@@ -203,15 +180,6 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
 
-    if (window.__ZVENFIT_ATTRIBUTION && typeof window.__ZVENFIT_ATTRIBUTION.sync === 'function') {
-      window.__ZVENFIT_ATTRIBUTION.sync();
-    }
-
-    const utm =
-      window.__ZVENFIT_ATTRIBUTION && typeof window.__ZVENFIT_ATTRIBUTION.get === 'function'
-        ? window.__ZVENFIT_ATTRIBUTION.get()
-        : {};
-
     const payload = {
       submission_id: submissionId || (submissionId = createSubmissionId()),
       name: form.querySelector('[name="name"]')?.value || '',
@@ -220,10 +188,6 @@ document.addEventListener('DOMContentLoaded', function () {
       telegram_username: form.querySelector('[name="telegram_username"]')?.value || '',
       company_website: form.querySelector('[name="company_website"]')?.value || '',
     };
-
-    if (utm && Object.keys(utm).length > 0) {
-      payload.utm = utm;
-    }
 
     setSubmitting(true);
 
@@ -255,7 +219,6 @@ document.addEventListener('DOMContentLoaded', function () {
       submissionId = '';
       syncContactFields();
       setFormState('success');
-      trackSubmission(data);
       successTimer = setTimeout(function () {
         setFormState(null);
         firstField?.focus();

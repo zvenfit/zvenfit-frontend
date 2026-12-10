@@ -4,6 +4,12 @@ name: Deploy to Staging
 # already runs the same steps inside main.yml before production.
 on:
   workflow_dispatch:
+    inputs:
+      staging_cookie_analytics_profile:
+        description: Analytics profile for this protected staging release
+        type: choice
+        options: [fixture, metrika]
+        default: fixture
 
 # Shared with main.yml so a manual run never overlaps the staging part of a release.
 concurrency:
@@ -29,6 +35,7 @@ jobs:
       ydb_database_name: zvenfit-leads-staging
       allowed_origins: https://staging.zvenfit.ru
       site_access_mode: authenticated-gateway
+      staging_cookie_analytics_profile: ${{ inputs.staging_cookie_analytics_profile }}
       gateway_name: zvenfit-staging
       authorizer_function_name: zvenfit-staging-authorizer
     secrets:
@@ -38,6 +45,7 @@ jobs:
 
   e2e:
     needs: deploy
+    if: inputs.staging_cookie_analytics_profile != 'metrika'
     permissions:
       contents: read
     uses: zvenfit/zvenfit-autotests/.github/workflows/staging-smoke.yml@c938a244b5409abe22d61938fc1c0e3a9f381469

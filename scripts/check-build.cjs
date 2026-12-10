@@ -26,6 +26,7 @@ const SOURCES = Object.freeze({
   contentDir: path.join(rootDir, 'src', 'content'),
 });
 const cdnWebflowPrefix = 'https://storage.yandexcloud.net/zvenfit/v2/js/webflow.js?v=';
+const FRAME = 'js/cookie-analytics-frame.html';
 const STAGING_ROBOTS = 'User-agent: *\nDisallow: /\n';
 const HASH = '[A-Za-z0-9_-]+';
 const WEBFLOW_PAGE_ID_PATTERN = /^[0-9a-f]{24}$/;
@@ -145,7 +146,101 @@ function detectMode(dist) {
   return fs.existsSync(robots) && fs.readFileSync(robots, 'utf8') === STAGING_ROBOTS ? 'staging' : 'production';
 }
 
-function checkPage(route, html, { mode, siteCss, errors }) {
+function findElements(node, matches) {
+  const result = matches(node) ? [node] : [];
+  return result.concat((node.childNodes ?? []).flatMap(child => findElements(child, matches)));
+}
+
+function attributeValue(node, name) {
+  return node.attrs?.find(attribute => attribute.name === name)?.value;
+}
+
+function readCookieConfig(document, attribute) {
+  const nodes = findElements(document, node => attributeValue(node, attribute) !== undefined);
+  if (nodes.length !== 1) return null;
+  try {
+    return JSON.parse(attributeValue(nodes[0], attribute));
+  } catch {
+    return null;
+  }
+}
+
+function hasReferrerPolicy(document, policy) {
+  const metas = findElements(document, node => node.tagName === 'meta' && attributeValue(node, 'name')?.toLowerCase() === 'referrer');
+  return metas.length === 1 && attributeValue(metas[0], 'content') === policy;
+}
+
+function canonicalCookiePath(route) {
+  return route === '404.html' ? '/404/' : `/${route.replace(/index\.html$/, '')}`;
+}
+
+function built_routes_have_no_eager_trackers(route, html, frame, errors) {
+  if (/(?:googletagmanager\.com|google-analytics\.com|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|fontsource\/fonts|\/js\/(?:maps|traffic)-config\.js|\/_astro\/(?:analytics|utm-attribution|traffic-beacon|yandex-map)\.|<iframe\b|<noscript\b|cookie-analytics-frame\.)/i.test(html)) {
+    errors.push(`${route} contains an eager analytics, map or font resource`);
+  }
+  const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].filter(match => hashedAsset('cookie-consent.js').test(match[0]));
+  if (scripts.length !== 1 || !/\bdefer\b/.test(scripts[0][0])) {
+    errors.push(`${route} must have one deferred cookie settings script`);
+  }
+  if (!/<a\b[^>]*href="\/privacy\/#cookies"[^>]*data-cookie-settings[^>]*>Настройки cookie<\/a>/i.test(html)) {
+    errors.push(`${route} has no cookie settings fallback link`);
+  }
+  const document = parse(html, { scriptingEnabled: false });
+  if (!hasReferrerPolicy(document, 'strict-origin')) {
+    errors.push(`${route} must have exactly one strict-origin referrer policy`);
+  }
+  const config = readCookieConfig(document, 'data-cookie-consent');
+  if (!config || config.mode !== frame?.mode || config.path !== canonicalCookiePath(route) ||
+      config.path.length > 250 || Object.hasOwn(config, 'counterId') ||
+      (config.mode !== 'disabled' && (config.attemptBase !== frame.attemptBase || !config.version?.startsWith(`${config.mode}:`)))) {
+    errors.push(`${route} has an invalid cookie consent profile or page path`);
+  }
+}
+
+function checkFrame(dist, pages, mode, errors) {
+  const pathname = path.join(dist, FRAME);
+  if (!fs.existsSync(pathname)) {
+    errors.push(`${FRAME} is missing`);
+    return null;
+  }
+  const html = fs.readFileSync(pathname, 'utf8');
+  const document = parse(html, { scriptingEnabled: false });
+  const settings = readCookieConfig(document, 'data-cookie-analytics-frame');
+  if (!hasReferrerPolicy(document, 'no-referrer') ||
+      !/<meta name="robots" content="noindex, nofollow">/i.test(html) || !settings ||
+      !['disabled', 'fixture', 'metrika'].includes(settings.mode)) {
+    errors.push(`${FRAME} has an invalid analytics boundary`);
+    return settings;
+  }
+  if (mode === 'staging' && (html.includes('107738850') || settings.counterId === process.env.COOKIE_METRIKA_PRODUCTION_ID && settings.counterId)) {
+    errors.push(`${FRAME} contains a production counter ID on staging`);
+  }
+  const script = html.match(/<script\b[^>]*src="([^"]+)"/i)?.[1];
+  if (settings.mode === 'disabled' ? script || Object.hasOwn(settings, 'counterId') :
+      !script || !hashedAsset('cookie-analytics-frame.js').test(script) ||
+      !Number.isSafeInteger(settings.attemptBase) || settings.attemptBase < 512 || settings.attemptBase % 512 !== 0 ||
+      !Array.isArray(settings.paths) || JSON.stringify(settings.paths.toSorted()) !== JSON.stringify(pages.map(canonicalCookiePath).toSorted())) {
+    errors.push(`${FRAME} has an invalid runtime or route allowlist`);
+  }
+  if (settings.mode === 'fixture' && Object.hasOwn(settings, 'counterId') ||
+      settings.mode === 'metrika' && !/^[1-9][0-9]{0,11}$/.test(settings.counterId)) {
+    errors.push(`${FRAME} has an invalid counter profile`);
+  }
+  const expected = process.env.COOKIE_ANALYTICS_MODE ||
+    (mode === 'staging' || process.env.NODE_ENV === 'development' ? 'fixture' : 'disabled');
+  if (settings.mode !== expected) {
+    errors.push(`${FRAME} must use the ${expected} analytics profile`);
+  }
+  if (settings.mode === 'metrika') {
+    const counterId = mode === 'staging' ? process.env.COOKIE_METRIKA_STAGING_ID : process.env.COOKIE_METRIKA_PRODUCTION_ID;
+    if (settings.counterId !== counterId) {
+      errors.push(`${FRAME} does not use the configured ${mode} counter`);
+    }
+  }
+  return settings;
+}
+
+function checkPage(route, html, { frame, siteCss, errors }) {
   if (html.includes('src="/js/webflow.js')) {
     errors.push(`${route} still references local webflow.js`);
   }
@@ -155,36 +250,10 @@ function checkPage(route, html, { mode, siteCss, errors }) {
   if (/data-astro-cid-|astro-island/.test(html)) {
     errors.push(`${route} leaks Astro scoping attributes or islands into the markup`);
   }
-  const beacon = html.includes('src="/js/traffic-config.js"') && hashedAsset('traffic-beacon.js').test(html);
-  if (route === '404.html' && (html.includes('/js/traffic-config.js') || html.includes('traffic-beacon.'))) {
-    errors.push('404 page must not emit technical page views');
-  } else if (route !== '404.html' && !beacon) {
-    errors.push(`${route} is missing the technical traffic config and beacon`);
-  }
-  if (html.includes('/js/traffic-config.js?v=') || /\/js\/[a-z]+-config\.js\?v=/.test(html)) {
+  if (/\/js\/[a-z]+-config\.js\?v=/.test(html)) {
     errors.push(`${route} versions a runtime config with ?v=; configs are served with no-cache`);
   }
-  const eventScripts = [...html.matchAll(/<script\b[^>]*>/gi)].filter(match => hashedAsset('analytics.js').test(match[0]));
-  const expectedEvents = route === '404.html' ? 0 : 1;
-  if (eventScripts.length !== expectedEvents) {
-    errors.push(`${route} must have ${expectedEvents} hashed analytics event loader(s)`);
-  } else if (expectedEvents && (!/\bdefer\b/.test(eventScripts[0][0]) || eventScripts[0].index > html.indexOf('</head>'))) {
-    errors.push(`${route} analytics event loader must be deferred in head`);
-  }
-  if (!hashedAsset('utm-attribution.js').test(html)) {
-    errors.push(`${route} is missing UTM attribution`);
-  }
-  if (mode === 'production') {
-    for (const [label, marker] of [
-      ['Yandex Metrika', 'mc.yandex.ru/metrika/tag.js'],
-      ['Top.Mail.Ru', 'top-fwz1.mail.ru/js/code.js'],
-      ['Google Tag Manager', 'googletagmanager.com'],
-    ]) {
-      if (!html.includes(marker)) {
-        errors.push(`${route} is missing ${label} in a production build`);
-      }
-    }
-  }
+  built_routes_have_no_eager_trackers(route, html, frame, errors);
   errors.push(...serviceZoneHeadingErrors(route, html));
   // Trainer pages are checked id by id; the coverage threshold is for the exported Webflow pages.
   const trainer = route.match(TRAINER_ROUTE);
@@ -259,8 +328,8 @@ function checkClubCard(dist, errors) {
   if (!hashedAsset('klubnaya-karta.v1.css').test(clubCardHtml)) {
     errors.push('club card page-scoped stylesheet is missing its hashed asset');
   }
-  if (!clubCardHtml.includes('data-map-set="chekhova"') || !hashedAsset('yandex-map.js').test(clubCardHtml)) {
-    errors.push('club card page map was not converted to the shared runtime map');
+  if (!clubCardHtml.includes('data-map-set="chekhova"') || !clubCardHtml.includes('https://yandex.ru/maps/')) {
+    errors.push('club card page map must show the club address and a static Maps link');
   }
   if (clubCardCtaCount < 8) {
     errors.push(`club card page exposes only ${clubCardCtaCount} lead CTA(s)`);
@@ -294,6 +363,12 @@ function checkFullSite(dist, errors) {
     return;
   }
   checkLeadForm(dist, errors);
+  for (const route of ['forma-dlya-zayavki/index.html', 'raspisanie/index.html']) {
+    const fullPath = path.join(dist, route);
+    if (fs.existsSync(fullPath) && !fs.readFileSync(fullPath, 'utf8').includes('href="tel:')) {
+      errors.push(`${route} has no static telephone contact`);
+    }
+  }
   checkClubCard(dist, errors);
   const gymHtml = fs.readFileSync(path.join(dist, 'trenazhernyj-zal', 'index.html'), 'utf8');
   const selfTrainingEntry = gymHtml.match(/<h3 class="text-block">Самостоятельно<\/h3>[\s\S]*?<a href="([^"]+)"/);
@@ -330,7 +405,7 @@ function publicFilesShadowingRoutes({ publicDir, pagesDir, contentDir } = SOURCE
 
 function checkBuild({ dist = distDir, sources = SOURCES } = {}) {
   const errors = [];
-  const pages = walkFiles(dist, name => name.endsWith('.html'));
+  const pages = walkFiles(dist, name => name.endsWith('.html')).filter(file => file !== FRAME);
   if (pages.length === 0) {
     throw new Error('check-build: dist has no HTML pages');
   }
@@ -367,9 +442,10 @@ function checkBuild({ dist = distDir, sources = SOURCES } = {}) {
   }
 
   const mode = detectMode(dist);
+  const frame = checkFrame(dist, pages, mode, errors);
   const siteCss = fs.readFileSync(path.join(stylesDir, 'zvenfit.webflow.css'), 'utf8');
   for (const route of pages) {
-    checkPage(route, fs.readFileSync(path.join(dist, route), 'utf8'), { mode, siteCss, errors });
+    checkPage(route, fs.readFileSync(path.join(dist, route), 'utf8'), { frame, siteCss, errors });
   }
 
   errors.push(...trainerSeoErrors(dist, sources.contentDir));
@@ -411,6 +487,7 @@ function checkBuild({ dist = distDir, sources = SOURCES } = {}) {
 
 module.exports = {
   BASE_PHOTO_TRAINERS,
+  FRAME,
   MIN_W_NODE_CSS_COVERAGE,
   VENDOR_LICENCES,
   WEBFLOW_PAGE_ID_PATTERN,
@@ -431,7 +508,7 @@ if (require.main === module) {
     console.log('check-build: CDN webflow.js, hashed own assets, no-cache runtime configs and generated maps config verified');
     console.log('check-build: site stylesheet equals its legacy clean-css minification, no range media queries');
     console.log('check-build: licence texts of the vendored code served at /js/vendor/ with the source bytes');
-    console.log('check-build: analytics, UTM, traffic beacon and 404 exclusion verified for the build mode');
+    console.log('check-build: cookie settings, isolated analytics profile and absence of eager trackers verified on every route');
     console.log('check-build: Webflow page ids, duplicate ids and w-node CSS coverage verified');
     console.log('check-build: every trainer page has rules for its w-node ids and its photo class');
     console.log('check-build: trainer pages have the collection headings and unique titles and descriptions');

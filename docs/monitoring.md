@@ -48,73 +48,15 @@ Cloud Logging автоматически показывает свои запи�
 Сейчас логи функций приходят в `service="__serverless-functions__"`, этот селектор
 пуст; рабочие — в [готовых селекторах](monitoring-operations.md#готовые-селекторы-raw-logs).
 
-## Техническая посещаемость сайта
+## Метрики CDN и историческая статистика посещений
 
-Это инфраструктурная аналитика внутри Yandex Cloud, не замена Яндекс Метрике или
-Top.Mail.Ru. Она отвечает на эксплуатационные вопросы: сколько запросов и
-просмотров пришло на CDN, сколько из них похоже на людей, роботов, автотесты или
-сканеры, и как ведут себя cache/status/latency.
-
-На каждой HTML-странице build добавляет небольшой beacon. Он отправляет один
-POST в stateless-функцию `zvenfit-site-traffic`, а функция пишет structured
-event `site_page_view` в Cloud Logging. Monium считает page views прямо из этих
-логов и делит их на четыре взаимоисключающих класса:
-
-- `browser_like` — обычный browser-like User-Agent без признаков автоматизации;
-- `known_bot` — известные поисковые, preview и social bots;
-- `synthetic` — наши production smoke checks с User-Agent
-  `ZvenFit-Synthetic-Monitor/1.0`;
-- `unknown` — curl, нестандартные клиенты и User-Agent без достаточных признаков
-  обычного браузера.
-
-Классификация эвристическая: технически невозможно гарантированно распознать
-хорошо замаскированного робота по User-Agent. Кроме того, beacon видит только
-клиентов, исполнивших JavaScript. Поэтому `known_bot` — не полный объём роботов,
-а разница между `edge.requests` и page views не равна числу ботов: в CDN requests
-также входят assets и клиенты с заблокированным JavaScript.
-
-| Metric | Что считается |
-| --- | --- |
-| `edge.requests` | Все CDN-запросы, включая HTML, assets и роботов |
-| `zvenfit_site_page_views_by_class_5m` | Валидные browser beacon events по `traffic_class`; taxonomy сохраняет приложение, компонент и функцию |
-| `edge.requests_status` | Встроенная разбивка CDN по HTTP status |
-| `edge.requests_cache_status` | Встроенная разбивка CDN по cache status |
-| `edge.bytes_sent` | Встроенная скорость отдачи CDN |
-| `edge.request_time_seconds` | Встроенные перцентили latency CDN |
-
-Селекторы для графиков:
-
-```text
-edge.requests{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
-edge.requests_status{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
-edge.requests_cache_status{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
-edge.bytes_sent{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
-edge.request_time_seconds{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
-```
-
-Access-like event сохраняет IP, полный User-Agent, полный URL с query,
-referrer, `page_view_id` и признак `webdriver`. Это осознанный диагностический
-лог с общей retention Cloud Logging 14 дней. Сырые поля нельзя добавлять в labels
-метрики: grouping ограничен `traffic_class` и фиксированной taxonomy
-`application` / `service` / `resource_id` — четыре штатных production-ряда.
-`host` и нормализованный `page` остаются полями лога: произвольные хосты и 404
-пути сделали бы их небезопасными высококардинальными labels.
-
-Отдельного client state нет: функция не использует HMAC, Lockbox, YDB, Object
-Storage, cookies или session timeout. `page_view_id` нужен только для поиска
-повторной доставки в логах; sessions и unique visitors не считаются.
-
-Настройка функции, log-based metric и графиков page views описана в
-[`site-traffic-analytics.md`](site-traffic-analytics.md). Карточка freshness
-не используется: пользовательский dashboard Monium не встраивает raw-log строки,
-а последнее значение bucket не является временем события. Точный timestamp
-последнего `site_page_view` смотри в Cloud Logging.
+Monium использует встроенные метрики CDN для запросов, статусов, cache hit и задержек. Графики `zvenfit_site_page_views_by_class_5m` показывают историю `site_page_view` от прежнего браузерного маяка. Новые версии сайта не отправляют маяк. Функция совместимости отбрасывает данные старых запросов. Фактические сроки хранения и обработку исторических записей проверяет оператор. [Маршрут совместимости](site-traffic-analytics.md)
 
 ## События приложения
 
 Lead и schedule функции пишут только технические идентификаторы и коды ошибок.
 Имя, телефон, Telegram username, UTM и тело ответа Fitbase в их лог не попадают.
-Traffic-функция отдельно пишет перечисленные выше access-like поля.
+Маршрут совместимости site-traffic не пишет события и поля запросов.
 
 Все три функции используют Pino с адаптером под structured logging Yandex Cloud:
 уровни записываются как `ERROR/WARN/INFO`, каждый вызов получает `request_id`.
@@ -144,7 +86,6 @@ Lead/schedule автоматически скрывают известные п�
 | `monium_metrics_misconfigured`         | Direct metrics включены без обязательной конфигурации        | Critical   |
 | `ydb_operation_completed`              | Полная длительность и разбивка query/session-фаз              | Diagnostic |
 | `ydb_retry`                            | YDB-клиент повторил операцию после временной ошибки          | Warning    |
-| `site_page_view`                       | Beacon страницы принят и классифицирован                     | Diagnostic |
 | `ydb_slow_operation`                   | `ExecuteQuery` превысил `YDB_SLOW_OPERATION_MS`              | Warning    |
 | `ydb_slow_session_phase`               | Получение или создание YDB-сессии превысило порог            | Diagnostic |
 | `ydb_operation_failed`                 | Операция YDB завершилась ошибкой                             | Critical   |

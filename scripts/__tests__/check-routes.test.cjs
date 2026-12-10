@@ -190,7 +190,7 @@ test('endpoints are built at their own path without the script extension', () =>
   assert.deepEqual(endpointFilesFromAstro(path.join(root, 'nowhere')), []);
   // The endpoints of this repository are the files the deploy requires in dist, and the licence text.
   const endpoints = endpointFilesFromAstro(path.join(__dirname, '..', '..', 'src', 'pages'));
-  assert.deepEqual(endpoints, [...REQUIRED_FILES, 'js/vendor/imask-7.6.1.LICENSE.txt'].sort());
+  assert.deepEqual(endpoints, [...REQUIRED_FILES, 'js/cookie-analytics-frame.html', 'js/vendor/imask-7.6.1.LICENSE.txt'].sort());
 });
 
 test('the sources must define a 404 route: there is no partial route set', () => {

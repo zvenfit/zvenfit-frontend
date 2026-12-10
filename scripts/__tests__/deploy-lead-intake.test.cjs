@@ -87,9 +87,19 @@ test('release staging matches the manual staging wrapper and receives no product
   const releaseStaging = workflowJob(productionWorkflow, 'staging');
   const manualStaging = workflowJob(stagingWorkflow, 'deploy');
 
-  assert.equal(jobBlock(releaseStaging, 'with'), jobBlock(manualStaging, 'with'));
+  const manualProfile = '      staging_cookie_analytics_profile: ${{ inputs.staging_cookie_analytics_profile }}\n';
+  assert.ok(jobBlock(manualStaging, 'with').includes(manualProfile));
+  assert.equal(jobBlock(releaseStaging, 'with'), jobBlock(manualStaging, 'with').replace(manualProfile, ''));
   assert.equal(jobBlock(releaseStaging, 'secrets'), jobBlock(manualStaging, 'secrets'));
   assert.doesNotMatch(releaseStaging, /TELEGRAM_BOT_TOKEN|FITBASE_API_TOKEN|MONIUM_API_KEY/);
+});
+
+test('manual staging alone can select the protected metrika profile', () => {
+  assert.match(stagingWorkflow, /options: \[fixture, metrika\]\n\s+default: fixture/);
+  assert.doesNotMatch(productionWorkflow, /staging_cookie_analytics_profile/);
+  assert.match(reusableWorkflow, /staging_cookie_analytics_profile:\n(?:[^\n]+\n){2}\s+default: fixture/);
+  assert.match(reusableWorkflow, /COOKIE_ANALYTICS_MODE: .+deployment_environment == 'staging' && inputs\.site_access_mode == 'authenticated-gateway'.+\|\| 'disabled'/);
+  assert.match(workflowJob(stagingWorkflow, 'e2e'), /if: inputs\.staging_cookie_analytics_profile != 'metrika'/);
 });
 
 test('deploy workflows share one non-cancelling concurrency group', () => {
@@ -205,8 +215,9 @@ test('frontend does not own Playwright code or dependencies', () => {
   const sourceExtensions = new Set(['.cjs', '.js', '.jsx', '.mjs', '.ts', '.tsx']);
   const guardPath = path.relative(ROOT, __filename);
   const playwrightImports = trackedFiles.filter(relativePath => {
-    if (relativePath === guardPath || !sourceExtensions.has(path.extname(relativePath))) return false;
-    const source = fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
+    const sourcePath = path.join(ROOT, relativePath);
+    if (relativePath === guardPath || !sourceExtensions.has(path.extname(relativePath)) || !fs.existsSync(sourcePath)) return false;
+    const source = fs.readFileSync(sourcePath, 'utf8');
     return /(?:from\s*|require\(\s*|import\(\s*)['"](?:@playwright\/test|playwright(?:-core)?)(?:\/[^'"]*)?['"]/.test(
       source,
     );

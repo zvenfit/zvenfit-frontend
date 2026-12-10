@@ -162,4 +162,4 @@ Telegram/Fitbase credentials добавляются только в environment 
    он повторяет её каждые 100 мс без исключения, и вызов ждёт освобождения
    stdout или `execution_timeout`; после EPIPE записи молча отбрасываются.
    Запасная строка эти случаи и `LOG_LEVEL=fatal|silent` не покрывает.
-   `lead-intake` и `site-traffic` пока создают Pino при импорте модуля.
+   `lead-intake` пока создаёт Pino при импорте модуля. `site-traffic` отвечает `204` закэшированным страницам без журналирования payload.

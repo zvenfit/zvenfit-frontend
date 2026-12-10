@@ -8,6 +8,7 @@ const test = require('node:test');
 
 const {
   BASE_PHOTO_TRAINERS,
+  FRAME,
   VENDOR_LICENCES,
   analyzeTrainerPage,
   analyzeWebflowPage,
@@ -41,28 +42,27 @@ test('rejects pages whose generated w-node ids are mostly absent from Webflow CS
   assert.match(duplicate.errors.join('\n'), /contains duplicate ids/);
 });
 
-function distPage({ beacon = true, analytics = true, webflow = 'https://storage.yandexcloud.net/zvenfit/v2/js/webflow.js?v=ci', configQuery = '', attributes = '', head = '', body = '<p id="a">x</p>' } = {}) {
-  const counters = analytics
-    ? '<script>https://www.googletagmanager.com/gtm.js</script><script>https://top-fwz1.mail.ru/js/code.js</script><script>https://mc.yandex.ru/metrika/tag.js</script>'
-    : '';
-  const tail = beacon ? `<script src="/js/traffic-config.js${configQuery}" defer></script><script src="/_astro/traffic-beacon.DgQiCINO.js" defer></script>` : '';
-  return `<!DOCTYPE html><html lang="ru" data-wf-page="69ae68a15d10e15990081f0d"${attributes}><head>${counters}${head}<script src="/_astro/utm-attribution.DdMN3-Dg.js" defer></script><script src="/_astro/analytics.Ab123456.js" data-analytics-timer="true" defer></script></head><body>${body}<script src="${webflow}" type="text/javascript" defer></script>${tail}</body></html>`;
+const consentLoader = '<script src="/_astro/cookie-consent.Ab123456.js" defer></script>';
+function distPage({ mode = 'disabled', route = 'offer/index.html', webflow = 'https://storage.yandexcloud.net/zvenfit/v2/js/webflow.js?v=ci', attributes = '', head = '', body = '<p id="a">x</p>' } = {}) {
+  const pagePath = route === '404.html' ? '/404/' : `/${route.replace(/index\.html$/, '')}`;
+  const config = JSON.stringify({ mode, path: pagePath, version: `${mode}:test`, attemptBase: 512 }).replace(/"/g, '&quot;');
+  return `<!DOCTYPE html><html lang="ru" data-wf-page="69ae68a15d10e15990081f0d"${attributes}><head><meta name="referrer" content="strict-origin">${head}</head><body><section data-cookie-consent="${config}" hidden></section>${consentLoader}${body}<a href="/privacy/#cookies" data-cookie-settings>Настройки cookie</a><script src="${webflow}" type="text/javascript" defer></script></body></html>`;
 }
 
 // The smallest site the build contract accepts: the pages its full-site checks
 // read, each with the markup they look for, and two pages without any.
 const HOME_H1 = '<h1>Фитнес-клуб и пилатес на&nbsp;реформере в&nbsp;Звенигороде.</h1>';
 
-function sitePages({ analytics = true } = {}) {
-  const page = options => distPage({ analytics, ...options });
+function sitePages({ mode = 'disabled' } = {}) {
+  const page = options => ({ ...options });
   const cta = '<a href="/forma-dlya-zayavki/">записаться</a>';
   const zoneSlider = '<div class="slider-2 w-slider"><div class="w-slider-mask"><div class="w-slide"><h3 class="heading-2">Зона клуба</h3></div></div></div>';
-  return {
+  const pages = {
     'index.html': page({ body: `${HOME_H1}<script type="application/ld+json">{"logo":"https://zvenfit.ru/images/zvenfit-logo.svg"}</script>` }),
-    'forma-dlya-zayavki/index.html': page({ body: '<form method="post"><select id="service"></select><div role="alert" aria-live="assertive"></div></form>' }),
+    'forma-dlya-zayavki/index.html': page({ body: '<form method="post"><select id="service"></select><div role="alert" aria-live="assertive"></div></form><a href="tel:+79253082323">Позвонить</a>' }),
     'klubnaya-karta/index.html': page({
       head: '<link rel="canonical" href="https://zvenfit.ru/klubnaya-karta/"><link href="/_astro/klubnaya-karta.v1.Ef56Gh78.css" rel="stylesheet" type="text/css">',
-      body: `<main id="main-content" tabindex="-1">${cta.repeat(8)}<a href="#contacts">контакты</a><a href="#contacts">как добраться</a><div data-map-set="chekhova"></div></main><script src="/_astro/yandex-map.5Ve8yguv.js" defer></script>`,
+      body: `<main id="main-content" tabindex="-1">${cta.repeat(8)}<a href="#contacts">контакты</a><a href="#contacts">как добраться</a><div data-map-set="chekhova"><a href="https://yandex.ru/maps/-/CDXxMBp-">Карты</a></div></main>`,
     }),
     'trenazhernyj-zal/index.html': page({ body: `${zoneSlider}<h3 class="text-block">Самостоятельно</h3><a href="/klubnaya-karta/">клубная карта</a>` }),
     'gruppovye-trenirovki/index.html': page({ attributes: ' data-zvenfit-page="group-fitness"', body: zoneSlider }),
@@ -70,6 +70,7 @@ function sitePages({ analytics = true } = {}) {
     'offer/index.html': page(),
     'privacy/index.html': page(),
   };
+  return Object.fromEntries(Object.entries(pages).map(([route, options]) => [route, distPage({ route, mode, ...options })]));
 }
 
 const SITE = sitePages();
@@ -79,7 +80,7 @@ function without(pages, ...routes) {
   return Object.fromEntries(Object.entries(pages).filter(([route]) => !routes.includes(route)));
 }
 
-function fixture({ pages, robots = 'User-agent: *\nAllow: /\n', styles = { 'zvenfit.webflow.Ab12Cd34.css': BUILT_SITE_CSS }, licences = name => fs.readFileSync(path.join(VENDOR_DIR, name)) }) {
+function fixture({ pages, robots = 'User-agent: *\nAllow: /\n', counterId, styles = { 'zvenfit.webflow.Ab12Cd34.css': BUILT_SITE_CSS }, licences = name => fs.readFileSync(path.join(VENDOR_DIR, name)) }) {
   const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'check-build-'));
   fs.mkdirSync(path.join(dist, '_astro'));
   for (const [name, css] of Object.entries(styles)) {
@@ -90,6 +91,12 @@ function fixture({ pages, robots = 'User-agent: *\nAllow: /\n', styles = { 'zven
     fs.writeFileSync(path.join(dist, route), html);
   }
   fs.mkdirSync(path.join(dist, 'js'));
+  const isStaging = robots.includes('Disallow: /');
+  const paths = Object.keys(pages).map(route => route === '404.html' ? '/404/' : `/${route.replace(/index\.html$/, '')}`);
+  const mode = counterId ? 'metrika' : isStaging ? 'fixture' : 'disabled';
+  const settings = mode === 'disabled' ? { mode } : { mode, paths, counterId, attemptBase: 512 };
+  const frameRuntime = mode !== 'disabled' ? '<script src="/_astro/cookie-analytics-frame.Fgh123456.js" defer></script>' : '';
+  fs.writeFileSync(path.join(dist, FRAME), `<html data-cookie-analytics-frame='${JSON.stringify(settings)}'><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">${frameRuntime}</html>`);
   fs.writeFileSync(path.join(dist, 'js', 'maps-config.js'), 'window.ZVENFIT_MAPS = {"sets":{},"locations":{}};\n');
   for (const [file, name] of [['lead-config.js', 'LEAD'], ['schedule-config.js', 'SCHEDULE'], ['traffic-config.js', 'TRAFFIC']]) {
     fs.writeFileSync(path.join(dist, 'js', file), `window.ZVENFIT_${name}_API = 'https://example.invalid/${file}';\n`);
@@ -120,9 +127,29 @@ function problems(pages, { sources = SITE_SOURCES, ...options } = {}) {
 
 test('a complete build passes in production mode and detects staging from robots.txt', () => {
   assert.deepEqual(checkBuild({ dist: fixture({ pages: SITE }), sources: SITE_SOURCES }), { mode: 'production', pages: 8 });
-  const stagingDist = fixture({ pages: sitePages({ analytics: false }), robots: 'User-agent: *\nDisallow: /\n' });
+  const stagingDist = fixture({ pages: sitePages({ mode: 'fixture' }), robots: 'User-agent: *\nDisallow: /\n' });
   assert.equal(detectMode(stagingDist), 'staging');
   assert.deepEqual(checkBuild({ dist: stagingDist, sources: SITE_SOURCES }), { mode: 'staging', pages: 8 });
+});
+
+test('production_activation_defaults_off: explicit staging rejects the production counter', () => {
+  const values = { COOKIE_ANALYTICS_MODE: 'metrika', COOKIE_METRIKA_PRODUCTION_ID: '90123451', COOKIE_METRIKA_STAGING_ID: '90123452' };
+  const previous = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]));
+  Object.assign(process.env, values);
+  try {
+    const robots = 'User-agent: *\nDisallow: /\n';
+    const pages = sitePages({ mode: 'metrika' });
+    assert.deepEqual(problems(pages, { robots, counterId: values.COOKIE_METRIKA_STAGING_ID }), []);
+    assert.deepEqual(problems(pages, { robots, counterId: values.COOKIE_METRIKA_PRODUCTION_ID }), [
+      `${FRAME} contains a production counter ID on staging`,
+      `${FRAME} does not use the configured staging counter`,
+    ]);
+  } finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 test('there is no partial build: an empty dist, a missing home page and a missing page of the full-site checks are refused', () => {
@@ -136,36 +163,36 @@ test('there is no partial build: an empty dist, a missing home page and a missin
   assert.throws(() => checkBuild({ dist: fixture({ pages: legal }) }), /dist\/index\.html is missing/);
 });
 
-test('missing analytics, versioned configs, local webflow and a reporting 404 fail the build contract', () => {
-  assert.deepEqual(problems({ ...SITE, 'offer/index.html': distPage({ analytics: false }) }), [
-    'offer/index.html is missing Yandex Metrika in a production build',
-    'offer/index.html is missing Top.Mail.Ru in a production build',
-    'offer/index.html is missing Google Tag Manager in a production build',
-  ]);
-  assert.deepEqual(problems({ ...SITE, 'privacy/index.html': distPage({ configQuery: '?v=1' }) }), [
-    'privacy/index.html is missing the technical traffic config and beacon',
-    'privacy/index.html versions a runtime config with ?v=; configs are served with no-cache',
-  ]);
-  assert.deepEqual(problems({ ...SITE, 'privacy/index.html': distPage({ webflow: '/js/webflow.js' }) }), [
-    'privacy/index.html still references local webflow.js',
-    'privacy/index.html is missing the versioned CDN webflow.js',
-  ]);
-  assert.deepEqual(problems({ ...SITE, 'offer/index.html': distPage({ beacon: false }) }), ['offer/index.html is missing the technical traffic config and beacon']);
-  assert.deepEqual(problems({ ...SITE, '404.html': distPage() }), ['404 page must not emit technical page views', '404.html must have 0 hashed analytics event loader(s)']);
-  // The 404 page of a real build has neither the beacon nor the event loader.
-  const notFound = distPage({ beacon: false }).replace('<script src="/_astro/analytics.Ab123456.js" data-analytics-timer="true" defer></script>', '');
-  assert.deepEqual(problems({ ...SITE, '404.html': notFound }), []);
+test('built_routes_have_no_eager_trackers, including 404 and noscript', () => {
+  for (const tracker of [
+    '<noscript><img src="https://mc.yandex.ru/watch/107738850"></noscript>',
+    '<link rel="preconnect" href="https://fonts.bunny.net">',
+    '<iframe src="/js/cookie-analytics-frame.html"></iframe>',
+    '<script src="/js/traffic-config.js"></script>',
+    '<script src="https://api-maps.yandex.ru/2.1"></script>',
+  ]) {
+    const route = '404.html';
+    assert.deepEqual(problems({ ...SITE, [route]: distPage({ route, body: tracker }) }), [`${route} contains an eager analytics, map or font resource`]);
+  }
+  assert.deepEqual(problems({ ...SITE, '404.html': distPage({ route: '404.html' }) }), []);
 });
 
-test('rejects a missing, duplicated or non-deferred analytics event loader', () => {
-  const script = '<script src="/_astro/analytics.Ab123456.js" data-analytics-timer="true" defer></script>';
-  for (const replacement of ['', script + script]) {
-    assert.deepEqual(problems({ ...SITE, 'offer/index.html': distPage().replace(script, replacement) }), ['offer/index.html must have 1 hashed analytics event loader(s)']);
+test('rejects a missing, duplicated or non-deferred cookie settings loader', () => {
+  for (const replacement of ['', consentLoader + consentLoader, consentLoader.replace(' defer', '')]) {
+    assert.deepEqual(problems({ ...SITE, 'offer/index.html': distPage().replace(consentLoader, replacement) }), ['offer/index.html must have one deferred cookie settings script']);
   }
-  assert.deepEqual(problems({ ...SITE, 'offer/index.html': distPage().replace(script, script.replace(' defer', '')) }), ['offer/index.html analytics event loader must be deferred in head']);
-  // A browser reads tag names in any case, so a second loader in capitals is a duplicate as well.
-  const capitals = script.replace('<script', '<SCRIPT').replace('</script>', '</SCRIPT>');
-  assert.deepEqual(problems({ ...SITE, 'offer/index.html': distPage().replace(script, script + capitals) }), ['offer/index.html must have 1 hashed analytics event loader(s)']);
+});
+
+test('requires exactly one strict-origin referrer policy on each site page', () => {
+  const policy = '<meta name="referrer" content="strict-origin">';
+  for (const route of ['index.html', 'offer/index.html', '404.html']) {
+    const html = route === '404.html' ? distPage({ route }) : SITE[route];
+    for (const replacement of ['', '<meta name="referrer" content="no-referrer">', policy + policy,
+      policy + '<meta content="strict-origin-when-cross-origin" name="REFERRER">']) {
+      assert.deepEqual(problems({ ...SITE, [route]: html.replace(policy, replacement) }),
+        [`${route} must have exactly one strict-origin referrer policy`]);
+    }
+  }
 });
 
 test('the built site stylesheet must be the legacy minification and no stylesheet may use range media queries', () => {
@@ -203,7 +230,7 @@ test('the full-site checks read the lead form, the club card, the gym page, the 
   assert.deepEqual(changed('forma-dlya-zayavki/index.html', ' aria-live="assertive"', ''), ['lead form error feedback must be announced to assistive technology']);
   assert.deepEqual(changed('klubnaya-karta/index.html', '<link rel="canonical" href="https://zvenfit.ru/klubnaya-karta/">', ''), ['club card page canonical URL is missing']);
   assert.deepEqual(changed('klubnaya-karta/index.html', '/_astro/klubnaya-karta.v1.Ef56Gh78.css', '/css/klubnaya-karta.v1.css'), ['club card page-scoped stylesheet is missing its hashed asset']);
-  assert.deepEqual(changed('klubnaya-karta/index.html', 'data-map-set="chekhova"', 'data-map-set="home"'), ['club card page map was not converted to the shared runtime map']);
+  assert.deepEqual(changed('klubnaya-karta/index.html', 'data-map-set="chekhova"', 'data-map-set="home"'), ['club card page map must show the club address and a static Maps link']);
   assert.deepEqual(changed('klubnaya-karta/index.html', '<a href="/forma-dlya-zayavki/">записаться</a>', ''), ['club card page exposes only 7 lead CTA(s)']);
   assert.deepEqual(changed('klubnaya-karta/index.html', ' tabindex="-1"', ''), ['club card skip-link target must accept keyboard focus']);
   assert.deepEqual(changed('klubnaya-karta/index.html', '<a href="#contacts">контакты</a>', '<a href="#contact">контакты</a>'), ['club card navigation must use the shared visible contacts anchor']);
@@ -336,16 +363,16 @@ test('only the trainer whose photos are the base rules may go without a photo cl
 });
 
 test('the build contract runs the trainer check on trainer routes only', () => {
-  const trainerPage = options => distPage({ body: trainerBody(options) });
-  const broken = problems({ ...SITE, 'trenery/trener-new/index.html': trainerPage({ suffix: 'bbbbbbbb', photoClass: 'veronn' }) });
+  const trainerPage = (route, options) => distPage({ route, body: trainerBody(options) });
+  const broken = problems({ ...SITE, 'trenery/trener-new/index.html': trainerPage('trenery/trener-new/index.html', { suffix: 'bbbbbbbb', photoClass: 'veronn' }) });
   // The id-by-id check replaces the coverage threshold on trainer routes instead of repeating it.
   assert.equal(broken.length, 3, broken.join('\n'));
   assert.match(broken[0], /^trenery\/trener-new\/index\.html: zvenfit\.webflow\.css has no rule for 6 of 6 w-node ids/);
   assert.match(broken[1], /^trenery\/trener-new\/index\.html: zvenfit\.webflow\.css has no \.photo_coach\.veronn rule/);
   assert.match(broken[2], /^trenery\/trener-new\/index\.html: zvenfit\.webflow\.css has no \.photo_coach_mini\.veronn rule/);
-  assert.deepEqual(problems({ ...SITE, 'trenery/trener-veronika-voznaya/index.html': trainerPage() }), []);
+  assert.deepEqual(problems({ ...SITE, 'trenery/trener-veronika-voznaya/index.html': trainerPage('trenery/trener-veronika-voznaya/index.html') }), []);
   // The same markup on another route is not a trainer page: only the coverage threshold applies there.
-  const elsewhere = problems({ ...SITE, 'promos/index.html': trainerPage({ suffix: 'bbbbbbbb', photoClass: 'veronn' }) });
+  const elsewhere = problems({ ...SITE, 'promos/index.html': trainerPage('promos/index.html', { suffix: 'bbbbbbbb', photoClass: 'veronn' }) });
   assert.equal(elsewhere.length, 1, elsewhere.join('\n'));
   assert.match(elsewhere[0], /^promos\/index\.html: Webflow CSS covers only 0\/6 w-node ids/);
 });

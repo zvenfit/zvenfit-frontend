@@ -7,7 +7,6 @@
 // in content, the entry says so in its `legacy` block.
 import { getCollection } from 'astro:content';
 
-import Analytics from '../../components/Analytics.astro';
 import Menu from '../../components/Menu.astro';
 import Base from '../../layouts/Base.astro';
 import { WEBFLOW_SITE_ID } from '../../lib/site';
@@ -36,7 +35,6 @@ const legacy = trainer.legacy;
 const suffix = trainer.wfPage.slice(-8);
 const node = (name: keyof typeof TRAINER_NODES) => `${TRAINER_NODES[name]}-${suffix}`;
 const photoModifier = trainer.photoClass ? ` ${trainer.photoClass}` : '';
-const gtm = legacy?.gtm ?? 'commented';
 const handwritten = legacy?.markup === 'handwritten';
 const ctaLabel = `записаться к${legacy?.ctaRegularSpace ? ' ' : '\u00a0'}${trainer.nameDative}`;
 const certificates = trainer.certificates ?? [];
@@ -47,7 +45,6 @@ const certificateLinkLabel = legacy?.certificateLinkRel ? undefined : 'Посм�
 const line = (indent: number) => `\n${' '.repeat(indent)}`;
 const card = (offset: number) => line((legacy?.certificateIndent ?? 6) + offset);
 const menuLead = handwritten ? '\n  \n  ' : '\n  ';
-const gtmGap = '\n\n  ';
 const backButton = `
 document.addEventListener("DOMContentLoaded", function() {
   document.querySelectorAll('[data-back]').forEach(function(btn) {
@@ -63,7 +60,7 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 `;
 ---
-<Base title={trainer.meta.title} description={trainer.meta.description} wfPage={trainer.wfPage} wfSite={WEBFLOW_SITE_ID} webflowComments={legacy?.webflowComments} gtm={gtm}>
+<Base title={trainer.meta.title} description={trainer.meta.description} wfPage={trainer.wfPage} wfSite={WEBFLOW_SITE_ID} webflowComments={legacy?.webflowComments} cookieFooter>
   <div class="grain-overlay">
     </div>{menuLead}<Menu variant="coach" nextSlug={trainer.nextSlug} wNode={{ back: node('back'), next: node('next') }} />
   <section>
@@ -86,4 +83,4 @@ document.addEventListener("DOMContentLoaded", function() {
     <div class="card_grid">{certificates.map(item => (<Fragment>{card(0)}<div id={item.wNode} class="cat_card areas">{card(2)}<div class="text_categ">{card(4)}<h3 class="text-block">{item.title}</h3>{card(4)}<p class="body_txt">{item.plainDescription ? <Fragment set:html={item.descriptionHtml} /> : <strong class="bold-text-2" set:html={item.descriptionHtml} />}</p>{card(2)}</div>{card(2)}<a href={item.href} target="_blank" aria-label={certificateLinkLabel} rel={legacy?.certificateLinkRel} class="button areas w-button">посмотреть</a>{card(0)}</div></Fragment>))}
     </div>
   </section>
-  <div class="divider"></div></Fragment>)}{handwritten && (<Fragment>{line(2)}<Analytics placement="body" gtm={gtm} />{gtmGap}</Fragment>)}{!handwritten && line(2)}<Fragment slot="scripts">{!handwritten && (<Fragment>{gtm === 'bare' && line(2)}<Analytics placement="body" gtm={gtm} /></Fragment>)}{line(2)}<script is:inline set:html={backButton}></script>{line(0)}</Fragment></Base>
+  <div class="divider"></div></Fragment>)}<Fragment slot="scripts">{line(2)}<script is:inline set:html={backButton}></script>{line(0)}</Fragment></Base>

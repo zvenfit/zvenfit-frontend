@@ -1,8 +1,7 @@
 ---
-// Replaces the Webflow map iframe: the runtime map (yandex-map.js) mounts into
-// this region and picks the location set configured for the page.
-import { mapSetForPage } from '../lib/maps';
+import { maps, mapSetForPage, yandexMapUrl } from '../lib/maps';
 import { pagePathFromUrl } from '../lib/site';
+import { structuredDataConfig } from '../lib/structured-data';
 
 interface Props {
   pagePath?: string;
@@ -10,5 +9,8 @@ interface Props {
 
 const { pagePath = pagePathFromUrl(Astro.url) } = Astro.props;
 const mapSet = mapSetForPage(pagePath);
+const locations = maps.sets[mapSet].locationKeys.map(key => structuredDataConfig.locations[key]);
 ---
-<div class="zvenfit-map code-embed-4" data-map-set={mapSet} role="region" aria-label="Карта — ZvenFit"></div>
+<div class="zvenfit-map--static" data-map-set={mapSet} role="region" aria-label="Как добраться в ZvenFit">
+  {locations.map(location => <p>{location.addressLocality}, {location.streetAddress}<br><a href={yandexMapUrl(location)} target="_blank" rel="noopener noreferrer">Открыть на Яндекс Картах</a></p>)}
+</div>
