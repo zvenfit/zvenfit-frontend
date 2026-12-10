@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { createHandler } from '../handler';
-import { createInvocationLogger } from '../observability/logger';
+import { createInvocationLogger, writeLogFailureToStderr } from '../observability/logger';
 import { createInvocationMetrics } from '../observability/metrics';
 import { sendTelegram } from '../telegram/delivery';
 import * as leadStore from '../ydb/lead-store';
@@ -22,6 +22,7 @@ function positiveInteger(value: string | undefined, fallback: number, maximum = 
 export function createProductionDependencies(environment: NodeJS.ProcessEnv = process.env): HandlerDependencies {
   return {
     loggerFactory: createInvocationLogger,
+    logFailureFallback: writeLogFailureToStderr,
     maxAttempts: () => positiveInteger(environment.MAX_TELEGRAM_ATTEMPTS, DEFAULT_MAX_ATTEMPTS),
     metricsFactory: createInvocationMetrics,
     notificationSender: (lead, options) => sendTelegram(lead, undefined, options),
