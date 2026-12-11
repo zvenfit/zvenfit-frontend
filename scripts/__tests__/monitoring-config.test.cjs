@@ -64,6 +64,102 @@ test('dashboard exposes the canonical one-hour INFO and ERROR log links', () => 
   assert.notEqual(quickAccess.links[0].url, quickAccess.links[1].url);
 });
 
+// «Состояние production» must list every production alert of the club and nothing else (#120).
+// The selector is parsed into `label = "value"` filters: exactly application, environment and id,
+// each once. The id allowlist bounds the zone and is compared with config.alerts as a set, so a
+// foreign ID, a missing or duplicate alert, an extra filter (`id =~ …`, `service = …`) or a missing
+// one fails. Live exports from the Monium JSON editor also carry `alertList.widgetScope: "projectId"`
+// and an outer `widget: "alertList"` (the first export on 16.08 and the live exports of 07.12 had
+// them); on 08.12 the zone showed only the club alerts, so their presence is allowed, but when present
+// they must agree with the widget: outer `widget` is "alertList", the scope is the club project.
+// All tiles stay on one page (`pageSize` from config) and a multi-alert stays one tile (`groupMultiAlert`).
+const statusZoneExpectedIds = () => config.alerts.map(alert => `${config.project}_${alert.id}`);
+
+function statusZoneFilters(selectors) {
+  const body = /^\{(.*)\}$/s.exec(selectors.trim())?.[1];
+  assert.ok(body, `status zone selector is not a {…} filter list: ${selectors}`);
+  const filters = new Map();
+  for (const part of body.split(',')) {
+    const filter = /^\s*([\w.]+)\s*=\s*"([^"]*)"\s*$/.exec(part);
+    assert.ok(filter, `status zone selector has an unsupported filter: ${part.trim()}`);
+    assert.ok(!filters.has(filter[1]), `status zone selector repeats the ${filter[1]} filter`);
+    filters.set(filter[1], filter[2]);
+  }
+  return filters;
+}
+
+function assertStatusZoneMatchesConfig(selectors) {
+  const { id, ...scope } = Object.fromEntries(statusZoneFilters(selectors));
+  assert.deepEqual(scope, { application: 'zvenfit-frontend', environment: 'production' });
+  assert.ok(id !== undefined, 'status zone selector has no id filter');
+  const ids = id.split('|');
+  assert.equal(new Set(ids).size, ids.length, 'status zone allowlist has duplicate alert IDs');
+  assert.deepEqual([...ids].sort(), statusZoneExpectedIds().sort());
+}
+
+function assertStatusZoneWidget(widget) {
+  const { alertList } = widget;
+  if ('widget' in widget) assert.equal(widget.widget, 'alertList', 'status zone outer widget type is not alertList');
+  assert.equal(alertList.projectId, config.project, 'status zone widget reads another project');
+  if ('widgetScope' in alertList) assert.equal(alertList.widgetScope, 'projectId');
+  assert.equal(alertList.pageSize, config.dashboard.alertOverview.pageSize, 'status zone tiles do not fit one page');
+  assert.ok(alertList.pageSize >= config.alerts.length);
+  assert.equal(alertList.groupMultiAlert, true, 'status zone splits multi-alerts into tiles');
+  assert.deepEqual(
+    { groupByLabels: alertList.groupByLabels, allLabelsGrouping: alertList.allLabelsGrouping },
+    { groupByLabels: [], allLabelsGrouping: false },
+    'status zone groups tiles by labels',
+  );
+  assertStatusZoneMatchesConfig(alertList.selectors);
+}
+
+test('status zone widget check accepts the live export fields and rejects inconsistent ones', () => {
+  const base = dashboardExport.widgets.find(widget => widget.alertList);
+  const variant = mutate => {
+    const copy = structuredClone(base);
+    mutate(copy);
+    return copy;
+  };
+  assertStatusZoneWidget(
+    variant(widget => {
+      widget.widget = 'alertList';
+      widget.alertList.widgetScope = 'projectId';
+    }),
+  );
+  for (const [name, invalid] of Object.entries({
+    'outer widget text': variant(widget => (widget.widget = 'text')),
+    'another project': variant(widget => (widget.alertList.projectId = 'folder__another')),
+    'no project': variant(widget => delete widget.alertList.projectId),
+    'another widgetScope': variant(widget => (widget.alertList.widgetScope = 'folderId')),
+    'pageSize 1': variant(widget => (widget.alertList.pageSize = 1)),
+    'groupMultiAlert off': variant(widget => (widget.alertList.groupMultiAlert = false)),
+  })) {
+    assert.throws(() => assertStatusZoneWidget(invalid), assert.AssertionError, name);
+  }
+});
+
+test('status zone check rejects foreign, missing or duplicate alert IDs and extra filters', () => {
+  const expected = statusZoneExpectedIds();
+  const selectors = (ids, extra = '') =>
+    `{application = "zvenfit-frontend", environment = "production", id = "${ids.join('|')}"${extra}}`;
+
+  assertStatusZoneMatchesConfig(selectors([...expected].reverse()));
+  for (const [name, invalid] of Object.entries({
+    'foreign zfe_ ID': selectors([...expected, `${config.project}_zfe_retry_worker_heartbeat`]),
+    'foreign zvenfit_estetika_ ID': selectors([
+      ...expected.slice(1),
+      `${config.project}_zvenfit_estetika_storage_errors`,
+    ]),
+    'missing ID': selectors(expected.slice(1)),
+    'duplicate ID': selectors([...expected, expected[0]]),
+    'extra id =~ filter': selectors(expected, ', id =~ ".*"'),
+    'extra service filter': selectors(expected, ', service = "zvenfit-lead-intake"'),
+    'no id filter': '{application = "zvenfit-frontend", environment = "production"}',
+  })) {
+    assert.throws(() => assertStatusZoneMatchesConfig(invalid), assert.AssertionError, name);
+  }
+});
+
 test('native dashboard JSON is restorable and matches critical desired-state invariants', () => {
   assert.deepEqual(config.dashboard.nativeJson, {
     artifact: 'scripts/monitoring.dashboard.json',
@@ -86,17 +182,16 @@ test('native dashboard JSON is restorable and matches critical desired-state inv
     );
   }
 
+  for (const [index, widget] of dashboardExport.widgets.entries()) {
+    const bodies = ['text', 'title', 'alertList', 'multiSourceChart'].filter(key => key in widget);
+    assert.equal(bodies.length, 1, `widget ${index} has bodies: ${bodies.join(', ') || 'none'}`);
+    if ('widget' in widget) assert.equal(widget.widget, bodies[0], `widget ${index} type differs from its body`);
+  }
   const alertListWidgets = dashboardExport.widgets.filter(widget => widget.alertList);
   assert.equal(alertListWidgets.length, 1);
   const alertList = alertListWidgets[0];
-  const alertIdAllowlist = config.alerts.map(alert => `${config.project}_${alert.id}`).join('|');
-  assert.equal(alertList.widget, undefined);
-  assert.equal(alertList.alertList.widgetScope, undefined);
   assert.equal(alertList.alertList.title, config.dashboard.alertOverview.title);
-  assert.equal(
-    alertList.alertList.selectors,
-    `{application = "zvenfit-frontend", environment = "production", id = "${alertIdAllowlist}"}`,
-  );
+  assertStatusZoneWidget(alertList);
   assert.deepEqual(alertList.position, { x: '0', y: '9', w: '36', h: '5' });
 
   const chartTitles = dashboardExport.widgets
@@ -887,4 +982,25 @@ test('repeated deferred passes page independently of OTLP and successful heartbe
   for (const count of [3, 5, 10]) assert.equal(count > alert.alarm, true);
   const storage = config.logMetrics.find(item => item.id === 'zvenfit_lead_storage_errors_1m');
   assert.deepEqual(storage.events, ['lead_storage_error', 'telegram_delivery_retry_error']);
+});
+
+test('email-only alerts are named wherever delivery to both channels is checked', () => {
+  const emailOnly = config.alerts
+    .filter(alert => alert.notificationChannelIds?.join() === 'zvenfit_email_alerts')
+    .map(alert => alert.id);
+  assert.equal(emailOnly.length, 3);
+  const operations = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
+  const section = (text, start, end) => {
+    const from = text.indexOf(start);
+    assert.notEqual(from, -1, `section not found: ${start.trim()}`);
+    return text.slice(from + start.length).split(end)[0];
+  };
+  const sections = {
+    'monitoring.md «Проверка доставки алертов»': section(monitoringDocs, '\n## Проверка доставки алертов\n', '\n## '),
+    'monitoring-operations.md step 6': section(operations, '\n6. После восстановления проверить переход', '\n\n'),
+    'monitoring-runbook.md Incident path': section(monitoringRunbook, '\n## Incident path\n', '\n## '),
+  };
+  for (const [name, text] of Object.entries(sections)) {
+    for (const id of emailOnly) assert.ok(text.includes(`\`${id}\``), `${id} is missing from ${name}`);
+  }
 });

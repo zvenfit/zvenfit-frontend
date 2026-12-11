@@ -109,7 +109,8 @@ not exist in `__serverless-functions__`.
 3. Search raw logs by component and narrow by event/request/error fields.
 4. Inspect the source log metric or direct/platform series.
 5. Confirm the later `OK` transition and delivery to both notification methods.
-   The exporter-failure alert is the documented exception: email once, without
+   The documented exceptions are `zvenfit_monium_metrics_failures`,
+   `zvenfit_ydb_retries` and `zvenfit_slow_ydb_operations`: email once, without
    Telegram or repeat delivery.
 
 For `monium_metrics_export_error`, first check the `error_type`, `error_code` and
