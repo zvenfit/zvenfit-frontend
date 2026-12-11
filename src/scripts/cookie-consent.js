@@ -115,7 +115,9 @@
         return pageVisible();
       }
       revoke();
-      region.hidden = Boolean(row) && region.hidden;
+      if (!row || (initial && row.choice === 'deny')) {
+        region.hidden = false;
+      }
     } catch {
       showFailure();
     }
@@ -305,6 +307,9 @@
       blockedInTab = pendingDeny;
       revoke();
       persistChoice('deny');
+      if (initial) {
+        region.hidden = false;
+      }
     } else if (permitted(initial) && initial) {
       start();
     }

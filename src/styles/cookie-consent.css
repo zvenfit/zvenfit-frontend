@@ -19,6 +19,7 @@
 
 .cookie-consent[hidden],
 .cookie-consent [hidden],
+.cookie-consent[data-cookie-disabled] .cookie-consent__close,
 .cookie-consent[data-cookie-disabled] .cookie-consent__actions,
 .cookie-consent [role='status']:empty {
   display: none;
@@ -35,14 +36,13 @@
 }
 
 .cookie-consent__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  clear: both;
   margin-block-start: 0.75rem;
 }
 
 .cookie-consent__actions button {
-  flex: 1 0 7em;
+  display: block;
+  width: 100%;
   min-height: 2.75rem;
   box-sizing: border-box;
   padding: 0.5em;
@@ -55,10 +55,36 @@
   white-space: normal;
 }
 
-.cookie-consent__actions [data-cookie-deny] {
-  border-color: currentColor;
+.cookie-consent__close {
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  box-sizing: border-box;
+  margin: -0.25rem -0.25rem 0 0.25rem;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
   background: transparent;
   color: #f2f2f2;
+}
+
+.cookie-consent__close::before,
+.cookie-consent__close::after {
+  content: '';
+  grid-area: 1 / 1;
+  width: 1rem;
+  height: 1px;
+  background: currentColor;
+}
+
+.cookie-consent__close::before {
+  transform: rotate(45deg);
+}
+
+.cookie-consent__close::after {
+  transform: rotate(-45deg);
 }
 
 .cookie-consent :focus-visible {

@@ -124,8 +124,15 @@ test('decision_record_fail_closed', () => {
     assert.equal(app.choice, 'deny');
   }
   const denied = mount({ saved: JSON.stringify({ ...valid, choice: 'deny' }) });
-  assert.equal(denied.banner.hidden, true);
+  assert.equal(denied.banner.hidden, false);
   assert.equal(denied.frames.length, 0);
+  denied.deny();
+  denied.handlers.visibilitychange();
+  assert.equal(denied.banner.hidden, true);
+
+  const accepted = mount({ saved: JSON.stringify(valid) });
+  assert.equal(accepted.banner.hidden, true);
+  assert.equal(accepted.frames.length, 1);
 });
 
 test('decision_storage_failure_fail_closed', () => {
@@ -192,7 +199,7 @@ test('recover an explicit pending withdrawal in a new document without convertin
   assert.equal(pending.choice, 'deny');
   assert.equal(pending.session, undefined);
   assert.equal(pending.frames.length, 0);
-  assert.equal(pending.banner.hidden, true);
+  assert.equal(pending.banner.hidden, false);
 });
 
 test('a later explicit allow clears a pending withdrawal and only probes storage at the frame boundary', () => {
