@@ -110,11 +110,12 @@ function runStubbedDeploy({ environment = 'production', exists = true, functionI
       fs.mkdirSync(path.join(schedule, dir), { recursive: true });
     }
     fs.mkdirSync(bin);
-    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.mkdirSync(path.join(root, 'scripts/lib'), { recursive: true });
     for (const file of [
       'deploy-fitbase-schedule.sh',
       'verify-function-invoker.cjs',
       'verify-schedule-function-id.cjs',
+      'lib/monium-selector.cjs',
     ]) {
       fs.copyFileSync(path.resolve(__dirname, '..', file), path.join(root, 'scripts', file));
     }
@@ -264,6 +265,30 @@ test('production deploy stops when a schedule selector pins another or no single
       [metricId],
       selector => selector.replace(/\}$/, `, resource_id!="${PINNED_ID}"}`),
       new RegExp(`${metricId} must have exactly one condition`),
+    ]);
+    // Owner's review of 6efe92a: the equality alone matched the function ID and the deploy passed.
+    for (const extra of [
+      'resource_id>0',
+      'resource_id>=0',
+      'resource_id<0',
+      'resource_id =~ ".*"',
+      'resource_id!~"x"',
+      'resource_id!=="x"',
+      "resource_id!=*'x'",
+      'resource_id="-"',
+    ]) {
+      variants.push([
+        `${metricId}: ${extra}`,
+        [metricId],
+        selector => selector.replace(/\}$/, `, ${extra}}`),
+        new RegExp(`${metricId} must have exactly one condition`),
+      ]);
+    }
+    variants.push([
+      `${metricId}: unparsable`,
+      [metricId],
+      selector => selector.replace(/\}$/, ', resource_id}'),
+      new RegExp(`${metricId}: monium selector`),
     ]);
   }
   // The same glob in every selector would still agree between them.

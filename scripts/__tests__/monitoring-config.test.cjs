@@ -4,6 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
+const {
+  parseSelector,
+  querySelectors,
+  repeatedLabels,
+  exactLabelValue,
+} = require('../lib/monium-selector.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/monitoring.config.json'), 'utf8'));
@@ -143,26 +149,15 @@ test('native dashboard JSON is restorable and matches critical desired-state inv
   assert.doesNotMatch(dashboardExportText, /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i);
 });
 
-// Every label filter of a Monium selector, with any documented operator (=, !=, ==, !==, =~, !~, =*, !=*,
-// >, >=, <, <=) and a single-quoted, double-quoted or bare value.
-function selectorFilters(selector) {
-  const pattern = /([\w.-]+)\s*(!==|==|!=\*|!=|=~|!~|=\*|>=|<=|=|>|<)\s*(?:(["'])(.*?)\3|([^\s,})]+))/g;
-  return [...selector.matchAll(pattern)].map(match => ({
-    label: match[1],
-    operator: { '==': '=', '!==': '!=' }[match[2]] || match[2],
-    value: match[4] ?? match[5],
-  }));
-}
-
-// Mandatory labels of a log-aggregate query: each must occur exactly once, as an equality with the expected
-// value (undefined — any value). A second condition on the same label (name="X", name!="X") matches no series.
-function mandatoryLabelProblems(filters, expected) {
+// Mandatory labels of a log-aggregate query: each must occur exactly once, as an equality (`=` or `==`) with
+// the expected value (undefined — any value). Conditions are ANDed: name="X" with name!="X" matches nothing.
+function mandatoryLabelProblems(conditions, expected) {
   const problems = [];
   for (const [label, value] of Object.entries(expected)) {
-    const matches = filters.filter(item => item.label === label);
+    const matches = conditions.filter(item => item.label === label);
     if (matches.length !== 1) {
       problems.push(`${label}: ${matches.length} conditions, expected exactly one`);
-    } else if (matches[0].operator !== '=') {
+    } else if (!['=', '=='].includes(matches[0].operator)) {
       problems.push(`${label}: operator ${matches[0].operator}, expected =`);
     } else if (value !== undefined && matches[0].value !== value) {
       problems.push(`${label}: ${matches[0].value}, expected ${value}`);
@@ -171,11 +166,119 @@ function mandatoryLabelProblems(filters, expected) {
   return problems;
 }
 
+const AGGREGATE_LABELS = ['project', 'cluster', 'service', 'name'];
+const logMetricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
+
+// Problems of one selector of a chart or alert query. A selector reads log aggregates when any value of its
+// `name` conditions is a log metric id, whatever its `service` says: service="default" next to a known
+// aggregate name is a broken aggregate query, not a query to skip. An alert names its aggregate in metricId,
+// so its selector is checked even when both its name and its service were changed. Every label other than
+// project, cluster, service and name must be emitted by the grouping of each aggregate it reads
+// (version_id="never" on an aggregate without that grouping matches nothing) and be an exact equality.
+// No label may repeat (repeatedLabels).
+function selectorProblems(conditions, { metricIds } = {}) {
+  const problems = repeatedLabels(conditions);
+  const names = conditions.filter(item => item.label === 'name').flatMap(item => item.value.split('|'));
+  const service = conditions.find(item => item.label === 'service')?.value || '';
+  const aggregates = names.filter(name => logMetricsById.has(name));
+  if (!metricIds && aggregates.length === 0 && !service.split('|').includes('logging_aggregates')) return problems;
+
+  problems.push(
+    ...mandatoryLabelProblems(conditions, {
+      project: config.project,
+      cluster: 'default',
+      service: 'logging_aggregates',
+      name: undefined,
+    }),
+  );
+  for (const name of names.filter(item => !logMetricsById.has(item))) {
+    problems.push(`name: ${name} is not a log metric in monitoring.config.json`);
+  }
+  if (metricIds && (names.length !== metricIds.length || names.some(name => !metricIds.includes(name)))) {
+    problems.push(`name: ${names.join('|')}, expected ${metricIds.join('|')}`);
+  }
+  for (const condition of conditions.filter(item => !AGGREGATE_LABELS.includes(item.label))) {
+    const { label } = condition;
+    // Only exact equalities, as in every current query: resource_id>0 casts a cloud ID to a number and fails,
+    // resource_id="-" keeps only series without the label, a glob widens the filter.
+    const { error } = exactLabelValue([condition], label);
+    if (error) problems.push(error);
+    for (const name of aggregates) {
+      if (!(logMetricsById.get(name).grouping || []).includes(label)) {
+        problems.push(`${label}: ${name} does not emit it in grouping`);
+      }
+    }
+  }
+  return problems;
+}
+
+// Every chart target with its position: two charts may share one query text.
+function dashboardTargets(dashboard) {
+  return dashboard.widgets.flatMap((widget, widgetIndex) =>
+    (widget.multiSourceChart?.targets || []).map((target, targetIndex) => ({
+      title: widget.multiSourceChart.title,
+      target,
+      widgetIndex,
+      targetIndex,
+    })),
+  );
+}
+
+function dashboardProblems(dashboard) {
+  return dashboardTargets(dashboard).flatMap(({ title, target }) =>
+    querySelectors(target.query || '').flatMap(conditions =>
+      selectorProblems(conditions).map(problem => `${title}: ${problem}`),
+    ),
+  );
+}
+
+function alertProblems(alert) {
+  const metricIds = logMetricsById.has(alert.metricId) ? [alert.metricId] : undefined;
+  const problems = querySelectors(alert.metricSelector).flatMap(conditions =>
+    selectorProblems(conditions, { metricIds }),
+  );
+  for (const label of metricIds ? alert.decomposeBy || [] : []) {
+    if (!(logMetricsById.get(alert.metricId).grouping || []).includes(label)) {
+      problems.push(`decomposeBy ${label}: ${alert.metricId} does not emit it in grouping`);
+    }
+  }
+  return problems;
+}
+
+test('selector parser reads every documented operator and rejects what it cannot read', () => {
+  assert.deepEqual(
+    parseSelector(`{a="x", b == 'y', c!=*"z", d>0, e<=1k, f=~"r.*", g!~"s", h!=="t", i=*"u", j>=2, k<3, l!=-}`).map(
+      ({ label, operator, value }) => `${label}${operator}${value}`,
+    ),
+    ['a=x', 'b==y', 'c!=*z', 'd>0', 'e<=1k', 'f=~r.*', 'g!~s', 'h!==t', 'i=*u', 'j>=2', 'k<3', 'l!=-'],
+  );
+  for (const broken of ['', '{}', '{a}', '{a="x"', '{a="x"} b', '{a="x" b="y"}', '{a=}', '{a="x\\"y"}', 'a="x"']) {
+    assert.throws(() => parseSelector(broken), /monium selector/, broken);
+  }
+  // A backslash fails even outside an escaped quote (RE2 \d): fail closed, in this suite and in the deploy check.
+  assert.throws(() => parseSelector('{a=~"\\d+"}'), /escaped strings are not supported/);
+  assert.deepEqual(
+    querySelectors('histogram_percentile(95, {a="x"})').map(item => item.length),
+    [1],
+  );
+  assert.deepEqual(
+    querySelectors('{a="x", b="y"} / {c="z"}').map(item => item.length),
+    [2, 1],
+  );
+  assert.deepEqual(repeatedLabels(parseSelector('{a="x", b="y", a!="x"}')), ['a: 2 conditions']);
+  assert.deepEqual(exactLabelValue(parseSelector('{r="id"}'), 'r'), { value: 'id' });
+  assert.deepEqual(exactLabelValue(parseSelector('{r=="id*"}'), 'r'), { value: 'id*' });
+  for (const selector of ['{r="id*"}', '{r="a|b"}', '{r="-"}', '{r=id}', '{r!="id"}', '{r="id", r>0}', '{s="x"}']) {
+    assert.ok(exactLabelValue(parseSelector(selector), 'r').error, selector);
+  }
+});
+
 test('mandatory label check rejects contradictory, duplicated and non-equality conditions', () => {
   const expected = { project: 'p', cluster: 'default', service: 'logging_aggregates', name: 'X' };
-  const base = 'project="p", cluster="default", service="logging_aggregates", name="X"';
-  assert.deepEqual(mandatoryLabelProblems(selectorFilters(`{${base}}`), expected), []);
-  assert.deepEqual(mandatoryLabelProblems(selectorFilters(`{${base.replaceAll('="', '=="')}}`), expected), []);
+  const parts = Object.entries(expected).map(([label, value]) => `${label}="${value}"`);
+  const check = list => mandatoryLabelProblems(parseSelector(`{${list.join(', ')}}`), expected);
+  assert.deepEqual(check(parts), []);
+  assert.deepEqual(check(parts.map(item => item.replace('="', '=="'))), []);
   for (const extra of [
     'name!="X"',
     'name="X"',
@@ -184,54 +287,109 @@ test('mandatory label check rejects contradictory, duplicated and non-equality c
     'service!=*"aggregates"',
     "name!=='X'",
   ]) {
-    assert.notDeepEqual(mandatoryLabelProblems(selectorFilters(`{${base}, ${extra}}`), expected), [], extra);
+    assert.notDeepEqual(check([...parts, extra]), [], extra);
   }
-  for (const [label, value] of Object.entries(expected)) {
-    const withoutLabel = `{${base.replace(`${label}="${value}"`, '').replace(/^, |, ,|, $/, ',')}}`;
-    assert.notDeepEqual(mandatoryLabelProblems(selectorFilters(withoutLabel), expected), [], `no ${label}`);
-    const wrongOperator = `{${base.replace(`${label}="${value}"`, `${label}=~"${value}"`)}}`;
-    assert.notDeepEqual(mandatoryLabelProblems(selectorFilters(wrongOperator), expected), [], `${label}=~`);
-    const wrongValue = `{${base.replace(`${label}="${value}"`, `${label}="other"`)}}`;
-    assert.deepEqual(mandatoryLabelProblems(selectorFilters(wrongValue), expected), [
-      `${label}: other, expected ${value}`,
-    ]);
+  for (const [index, [label, value]] of Object.entries(expected).entries()) {
+    assert.notDeepEqual(check(parts.filter((_, i) => i !== index)), [], `no ${label}`);
+    const replaced = replacement => parts.map((item, i) => (i === index ? replacement : item));
+    assert.notDeepEqual(check(replaced(`${label}=~"${value}"`)), [], `${label}=~`);
+    assert.deepEqual(check(replaced(`${label}="other"`)), [`${label}: other, expected ${value}`]);
   }
 });
 
-test('dashboard log-aggregate filters are preserved by each metric grouping', () => {
-  const metricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
+test('every log-aggregate chart reads the aggregate service and filters only by labels it emits', () => {
+  assert.deepEqual(dashboardProblems(dashboardExport), []);
+  // The checked charts are the ones naming a log metric, not the ones that already say logging_aggregates.
+  const aggregateCharts = dashboardTargets(dashboardExport).filter(({ target }) =>
+    querySelectors(target.query).some(conditions =>
+      conditions.some(item => item.label === 'name' && item.value.split('|').some(name => logMetricsById.has(name))),
+    ),
+  );
+  // Exact count: a chart that loses both its log metric name and its service drops out of the selection above,
+  // and only the count notices. A dashboard change that adds or removes such a chart updates it.
+  assert.equal(aggregateCharts.length, 9, aggregateCharts.map(({ title }) => title).join('; '));
 
-  for (const widget of dashboardExport.widgets.filter(item => item.multiSourceChart)) {
-    for (const target of widget.multiSourceChart.targets || []) {
-      const filters = selectorFilters(target.query || '');
-      if (!filters.some(item => item.label === 'service' && item.value === 'logging_aggregates')) continue;
-
-      assert.deepEqual(
-        mandatoryLabelProblems(filters, {
-          project: config.project,
-          cluster: 'default',
-          service: 'logging_aggregates',
-          name: undefined,
-        }),
-        [],
-        `${widget.multiSourceChart.title}: ${target.query}`,
-      );
-      const metricNames = filters.find(item => item.label === 'name')?.value.split('|') || [];
-      assert.ok(metricNames.length > 0, `${widget.multiSourceChart.title} reads a log aggregate without a name filter`);
-      const filteredMetadata = filters.map(item => item.label).filter(label => label.startsWith('meta.'));
-
-      for (const metricName of metricNames) {
-        const metric = metricsById.get(metricName);
-        assert.ok(metric, `${widget.multiSourceChart.title} references unknown log metric ${metricName}`);
-        for (const label of filteredMetadata) {
-          assert.ok(
-            metric.grouping?.includes(label),
-            `${metricName} filters by ${label}, but the log metric does not preserve it in grouping`,
-          );
-        }
-      }
+  // Owner's review of 6efe92a: both edits left the old test green. Each must fail on every aggregate chart.
+  const mutate = (index, change) => {
+    const copy = structuredClone(dashboardExport);
+    const { widgetIndex, targetIndex } = aggregateCharts[index];
+    const target = copy.widgets[widgetIndex].multiSourceChart.targets[targetIndex];
+    target.query = change(target.query);
+    return dashboardProblems(copy);
+  };
+  for (const index of aggregateCharts.keys()) {
+    const { title } = aggregateCharts[index];
+    for (const [name, change] of [
+      ['service="default"', query => query.replace(/service\s*=\s*"logging_aggregates"/, 'service="default"')],
+      ['version_id="never"', query => query.replace(/\}/, ', version_id="never"}')],
+      ['resource_id>0', query => query.replace(/\}/, ', resource_id>0}')],
+      ['resource_id="-"', query => query.replace(/\}/, ', resource_id="-"}')],
+      ['repeated name', query => query.replace(/\}/, ', name!="zvenfit_leads_persisted_5m"}')],
+      ['unknown name', query => query.replace(/name\s*=\s*"/, 'name="zvenfit_missing_5m|')],
+    ]) {
+      assert.notDeepEqual(mutate(index, change), [], `${title}: ${name}`);
     }
   }
+});
+
+test('alerts over log aggregates read their own aggregate and filter only by labels it emits', () => {
+  for (const alert of config.alerts.filter(item => item.metricSelector)) {
+    assert.deepEqual(alertProblems(alert), [], `${alert.id}: ${alert.metricSelector}`);
+  }
+  // Owner's review of 6efe92a: a contradiction on a grouped label passed.
+  const storage = config.alerts.find(item => item.id === 'zvenfit_lead_storage_errors');
+  for (const extra of [
+    'meta.service!="zvenfit-lead-intake"',
+    'meta.service="other"',
+    'resource_id>0',
+    'version_id="never"',
+    'name!="zvenfit_lead_storage_errors_1m"',
+  ]) {
+    const alert = { ...storage, metricSelector: storage.metricSelector.replace(/\}$/, `, ${extra}}`) };
+    assert.notDeepEqual(alertProblems(alert), [], extra);
+  }
+  assert.notDeepEqual(
+    alertProblems({
+      ...storage,
+      metricSelector: storage.metricSelector.replace('cluster="default"', 'cluster="other"'),
+    }),
+    [],
+  );
+  assert.notDeepEqual(alertProblems({ ...storage, decomposeBy: ['version_id'] }), []);
+  // Another aggregate's name, and both markers of an aggregate query gone: metricId still names the aggregate.
+  const sibling = config.logMetrics.find(item => item.id !== storage.metricId).id;
+  for (const metricSelector of [
+    storage.metricSelector.replace(/name="[^"]+"/, `name="${sibling}"`),
+    storage.metricSelector
+      .replace('service="logging_aggregates"', 'service="default"')
+      .replace(/name="([^"]+)"/, 'name="$1*"'),
+  ]) {
+    assert.notDeepEqual(alertProblems({ ...storage, metricSelector }), [], metricSelector);
+  }
+});
+
+test('log metric selectors filter each label once and only by labels verified for their source', () => {
+  // Labels of the current pinned selectors, all found in raw logs of their source. Conditions are ANDed: a typo or
+  // a label the source does not write (sourse="user") matches nothing and noData: OK hides it. A new label is
+  // added here once its records are found in raw logs.
+  const verifiedLabels = {
+    // level: system lines of the schedule function, the 25.11 cancellation found with source="system", level="ERROR" (#123).
+    'serverless-functions-log': ['project', 'cluster', 'service', 'resource_id', 'source', 'level', 'message'],
+    'platform-runtime': ['project', 'cluster', 'service', 'resource_type', 'resource_id', 'level', 'message'],
+  };
+  const unverified = metric =>
+    parseSelector(metric.selector)
+      .map(item => item.label)
+      .filter(label => !(verifiedLabels[metric.sourceType] || []).includes(label));
+  for (const metric of config.logMetrics.filter(item => item.selector)) {
+    assert.deepEqual(repeatedLabels(parseSelector(metric.selector)), [], metric.id);
+    assert.deepEqual(unverified(metric), [], metric.id);
+  }
+  const fitbase = config.logMetrics.find(item => item.id === 'zvenfit_fitbase_errors_5m');
+  assert.deepEqual(repeatedLabels(parseSelector(fitbase.selector.replace(/\}$/, ', source!="user"}'))), [
+    'source: 2 conditions',
+  ]);
+  assert.deepEqual(unverified({ ...fitbase, selector: fitbase.selector.replace('source=', 'sourse=') }), ['sourse']);
 });
 
 test('log metrics preserve the live taxonomy required to isolate products and functions', () => {
@@ -665,34 +823,6 @@ test('docs show every pinned log selector verbatim and only pinned function IDs'
   ]) {
     for (const [, id] of text.matchAll(/resource_id="([a-z0-9]{20})"/g)) {
       assert.ok(ids.has(id), `${name}: resource_id="${id}" is not pinned in monitoring.config.json`);
-    }
-  }
-});
-
-test('alerts over log aggregates read their own aggregate and filter only by labels it emits', () => {
-  const metricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
-  for (const alert of config.alerts.filter(item => metricsById.has(item.metricId))) {
-    const metric = metricsById.get(alert.metricId);
-    const filters = selectorFilters(alert.metricSelector);
-    assert.deepEqual(
-      mandatoryLabelProblems(filters, {
-        project: config.project,
-        cluster: 'default',
-        service: 'logging_aggregates',
-        name: metric.id,
-      }),
-      [],
-      `${alert.id}: ${alert.metricSelector}`,
-    );
-    const other = filters
-      .map(item => item.label)
-      .filter(item => !['project', 'cluster', 'service', 'name'].includes(item))
-      .concat(alert.decomposeBy || []);
-    for (const label of other) {
-      assert.ok(
-        metric.grouping.includes(label),
-        `${alert.id} filters ${metric.id} by ${label}, which its grouping does not emit`,
-      );
     }
   }
 });

@@ -6,6 +6,7 @@
 // keeps their alerts green, so the deploy prints a GitHub Actions warning. A broken config fails.
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseSelector, exactLabelValue } = require('./lib/monium-selector.cjs');
 
 const METRIC_IDS = [
   'zvenfit_fitbase_errors_5m',
@@ -18,16 +19,21 @@ const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
 const pinned = METRIC_IDS.map(metricId => {
   const metric = (config.logMetrics || []).find(item => item.id === metricId);
-  // Every resource_id condition, any operator: resource_id="A" with resource_id!="A" matches no record.
-  const conditions = [
-    ...String(metric?.selector || '').matchAll(/(?<![\w.])resource_id\s*(!==|==|!=\*|!=|=~|!~|=\*|=)\s*(["'])(.*?)\2/g),
-  ];
-  if (conditions.length !== 1 || !['=', '=='].includes(conditions[0][1]) || /[*?|]/.test(conditions[0][3])) {
+  // Every resource_id condition with any Monium operator: conditions are ANDed, so resource_id="A" next to
+  // resource_id!="A" or resource_id>0 (a cloud ID is not a number) matches no record.
+  let conditions;
+  try {
+    conditions = parseSelector(metric?.selector ?? '');
+  } catch (error) {
+    throw new Error(`verify-schedule-function-id: ${metricId}: ${error.message}`);
+  }
+  const { value, error } = exactLabelValue(conditions, 'resource_id');
+  if (error) {
     throw new Error(
-      `verify-schedule-function-id: ${metricId} must have exactly one condition resource_id="<function ID>"`,
+      `verify-schedule-function-id: ${metricId} must have exactly one condition resource_id="<function ID>" (${error})`,
     );
   }
-  return conditions[0][3];
+  return value;
 });
 if (new Set(pinned).size !== 1) {
   throw new Error(`verify-schedule-function-id: schedule selectors pin different resource_id: ${pinned.join(', ')}`);
