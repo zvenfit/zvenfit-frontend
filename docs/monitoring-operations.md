@@ -156,7 +156,13 @@ Live-экспорт из редактора JSON содержит `alertList.wid
 
 1. Сделать экспорт **Без diff** и сохранить его для отката (`p1.json`). После
    `git fetch origin` сравнить по JSON с файлом из `main` без этой ветки:
-   `diff <(jq -S . p1.json) <(git show origin/main:scripts/monitoring.dashboard.json | jq -S .)`.
+
+   ```bash
+   git show origin/main:scripts/monitoring.dashboard.json > main.json
+   jq -eS . p1.json > a.json && jq -eS . main.json > b.json && diff a.json b.json; echo "exit=$?"
+   ```
+
+   `exit=0` — совпадают, `exit=1` — отличия выше; любой другой код — снимок не прочитан (пустой файл, не JSON): остановиться, пустой вывод `diff` тогда ничего не значит.
    Допустимы `widgetScope` и внешний `widget` у `alertList`, если их нет в Git, и
    `thresholds.items[].id`, если панель сохраняли после синхронизации. Любое другое
    отличие (запрос или поле виджета, верхний уровень JSON) — не править, diff в #120:
@@ -183,8 +189,10 @@ Live-экспорт из редактора JSON содержит `alertList.wid
 
    ```bash
    f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
-   diff <(jq -S "$f" p1.json) <(jq -S "$f" p2.json)
+   jq -eS "$f" p1.json > a.json && jq -eS "$f" p2.json > b.json && diff a.json b.json; echo "exit=$?"
    ```
+
+   Код завершения — как в п. 1.
 
    Ожидаема только строка `selectors`. Любое другое отличие (запрос или поле другого
    виджета, поле `alertList` кроме `selectors`, верхний уровень JSON) п. 4 не видит —
@@ -213,13 +221,12 @@ data, уровень и декомпозицию; каналы, статусы �
 новым ID не сливать; если слита — вернуть всё по списку в начале раздела. Если и после
 отката п. 4 не пройден, `p1.json` целиком сразу не загружать: после него соседний график
 могли согласованно изменить, и полный импорт вернёт его старый запрос. Сначала свежий
-экспорт **Без diff** из перезагруженной панели (`p3.json`) сравнить с `p1.json`. Строку
-`f=` выполнить и в новой сессии терминала: без неё `jq` 1.7 завершается ошибкой, и
-пустой вывод `diff` не значит совпадения.
+экспорт **Без diff** из перезагруженной панели (`p3.json`) сравнить с `p1.json` (обе
+строки выполнить и в новой сессии терминала; код завершения — как в п. 1):
 
 ```bash
 f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
-diff <(jq -S "$f" p1.json) <(jq -S "$f" p3.json)
+jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.json; echo "exit=$?"
 ```
 
 Каждое отличие разобрать как в п. 5: согласованная параллельная правка (есть в PR или
