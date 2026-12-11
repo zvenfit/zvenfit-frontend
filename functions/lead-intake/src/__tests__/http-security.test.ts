@@ -31,6 +31,7 @@ test('POST rejects CSRF and non-JSON requests before persistence', async () => {
   } as Partial<LeadStore> as LeadStore;
   const handler = _private.createHandler({
     loggerFactory: () => ({ error() {} }),
+    logFailureFallback: () => {},
     maxAttempts: () => 12,
     metricsFactory: () => ({ recordGauge() {}, async flush() {} }),
     notificationSender: async () => {},

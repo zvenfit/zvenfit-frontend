@@ -151,10 +151,11 @@ Lead/schedule автоматически скрывают известные п�
 | `fitbase_schedule_error`               | Fitbase вернул ошибку или недоступен                         | Warning    |
 | `fitbase_schedule_misconfigured`       | Для production Fitbase provider отсутствует token            | Critical   |
 | `fitbase_schedule_log_write_failed`    | Ошибку расписания (500/502) не удалось записать основным логгером | Log only |
+| `lead_intake_log_write_failed`         | Ошибку сохранения заявки (503) не удалось записать основным логгером | Log only |
 
-`fitbase_schedule_log_write_failed` пишется не Pino, а одной строкой в `stderr`:
-только `level`, `message` и `event`, без `request_id`, `application`,
-`environment` и `service`. Селекторы по `meta.*` её не находят; искать в
+`fitbase_schedule_log_write_failed` и `lead_intake_log_write_failed` пишутся не Pino, а
+одной строкой в `stderr`: только `level`, `message` и `event`, без `request_id`,
+`application`, `environment` и `service`. Селекторы по `meta.*` их не находят; искать в
 `__serverless-functions__` по `resource_id` функции и `message`.
 
 ## Метрики по логам
@@ -480,16 +481,17 @@ Direct gauge с тем же смыслом остаётся на графике 
 - для обоих каналов включи статусы `Alarm`, `Warning`, `OK` и повтор каждые
   30 минут, пока алерт остаётся активным.
 
-Исключение — `zvenfit_monium_metrics_failures`: только email для статусов
-`Alarm`, `Warning`, `OK`, повтор отключён значением `0s` и отображается как
-«Никогда». Уровень карточки остаётся `Info`: отдельного уровня `Warning` в этом
-поле Monium нет. Поломка direct telemetry остаётся видимой, но не будит как
-отказ пользовательского или бизнес-процесса.
+Исключения — `zvenfit_monium_metrics_failures`, `zvenfit_ydb_retries` и
+`zvenfit_slow_ydb_operations`: только email для статусов `Alarm`, `Warning`, `OK`,
+повтор отключён значением `0s` и отображается как «Никогда». Уровень карточки
+остаётся `Info`: отдельного уровня `Warning` в этом поле Monium нет. Эти сигналы
+диагностические (поломка direct telemetry, повторы и медленные операции YDB): они
+остаются видимыми, но не будят как отказ пользовательского или бизнес-процесса.
 
 Отдельный бот Yandex Cloud важен: он сможет сообщить о проблеме, даже если бот
 заявок потерял токен, доступ к чату или был заблокирован.
 
-Создай семнадцать алертов. Runtime errors и throttling сделаны multialert-ами,
+Создай восемнадцать алертов. Runtime errors и throttling сделаны multialert-ами,
 разложенными по `resource_id`; остальные — обычные алерты. Все дискретные
 application events, включая критические ошибки сохранения и окончательные сбои
 Telegram, считаются через долговечные log aggregates. Direct OTLP оставлен
@@ -506,8 +508,8 @@ Functions, storage alert — две автоматические метрики 
 | `zvenfit_function_throttles`          | `functions_throttles` for three production functions | `sum` | `> 0` | `> 0.5` | 5m | 30s | OK |
 | `zvenfit_schedule_runtime_errors`     | log aggregate `zvenfit_schedule_runtime_errors_1m` | `max` |   `> 0` | `> 0.5` |     5m |    3m | OK      |
 | `zvenfit_schedule_cancellations`      | log aggregate `zvenfit_schedule_client_cancellations_5m` | `sum` | `> 0` | `> 9.5` |    10m |    3m | OK      |
-| `zvenfit_ydb_retries`                 | log aggregate `zvenfit_ydb_retries_5m`       | `sum`    | `> 4.5` | `> 5.5` |    10m |    3m | OK      |
-| `zvenfit_slow_ydb_operations`         | log aggregate `zvenfit_ydb_slow_operations_5m` | `sum`  | `> 1.5` | `> 2.5` |    10m |    3m | OK      |
+| `zvenfit_ydb_retries`                 | log aggregate `zvenfit_ydb_retries_5m`; email only, no repeat | `sum`    | `> 4.5` | `> 5.5` |    10m |    3m | OK      |
+| `zvenfit_slow_ydb_operations`         | log aggregate `zvenfit_ydb_slow_operations_5m`; email only, no repeat | `sum`  | `> 1.5` | `> 2.5` |    10m |    3m | OK      |
 | `zvenfit_rate-limited_leads`          | log aggregate `zvenfit_lead_rate_limited_5m` | `sum`    |   `> 0` |   `> 5` |    10m |    3m | OK      |
 | `zvenfit_persisted_leads_volume`      | log aggregate `zvenfit_leads_persisted_5m`   | `sum`    |  `> 10` |  `> 20` |    10m |    3m | OK      |
 | `zvenfit_retry_worker_deferred`       | log aggregate `zvenfit_retry_worker_deferred_1m` | `sum` | `> 2` | `> 2.5` | 10m | 3m | OK |
@@ -712,8 +714,9 @@ C: (A / B) * 100
 Для direct, runtime и diagnostic алертов отсутствие точек обычно считается `OK`.
 Исключение — heartbeat: отсутствие точек считается `Alarm`. Для storage отсутствие
 любой из двух platform metrics считается `Warning`: потеря данных о заполнении базы
-не должна выглядеть как исправное состояние. Во все семнадцать алертов добавь
-оба канала: **ZvenFit · production · Telegram** и
+не должна выглядеть как исправное состояние. Во все алерты, кроме email-only
+`zvenfit_ydb_retries`, `zvenfit_slow_ydb_operations` и `zvenfit_monium_metrics_failures`,
+добавь оба канала: **ZvenFit · production · Telegram** и
 **ZvenFit · production · Email**. В обоих Cloud Functions multialert включи
 декомпозицию по `resource_id` и группировку уведомлений.
 
@@ -931,16 +934,18 @@ folder-level viewer role, а неподдерживаемый private UI API в 
 `scripts/monitoring.dashboard.json`. Он получен штатной командой Monium
 **Настройки → JSON → Без diff** и может быть вставлен в тот же диалог для
 восстановления или переноса борды. Перед **Применить** обязательно проверить
-встроенный diff: import изменяет live-борду целиком. После согласованного ручного
-изменения live-борды JSON экспортируется повторно, проверяется на секреты и
+встроенный diff: import изменяет live-борду целиком; после **Применить** нажать
+**Сохранить** (дискета). После согласованного ручного
+изменения live-борды JSON экспортируется повторно, сравнивается с экспортом до правки
+([порядок](monitoring-operations.md#статусная-зона), п. 1 и 5), проверяется на секреты и
 персональные данные и коммитится вместе с соответствующим изменением
 `scripts/monitoring.config.json`. Экспорт не включает alerts, log metrics и
 notification channels.
 
 Для вызовов, runtime errors и latency используй готовые service dashboards
 Cloud Functions. В отдельный компактный dashboard добавь ключевые error counters,
-heartbeat, размер и возраст Telegram-очереди, а также виджеты статуса семнадцати
-алертов. Диагностический график **Cloud Functions: длительность p95** использует managed
+heartbeat, размер и возраст Telegram-очереди, а также статусную зону со всеми production-алертами
+клуба. Диагностический график **Cloud Functions: длительность p95** использует managed
 histogram `duration_ms_histogram`, функцию `histogram_percentile(95, ...)` и
 разбивку по `resource_id`. Он заменяет прежний max duration: p95 лучше отражает
 типичную деградацию и не поднимается от единственного выброса. Для YDB отдельно
@@ -984,10 +989,13 @@ Sessions пока не считаются. Cache/status/bytes/latency
 ## Cost estimate
 
 - Automatic Yandex Cloud metrics and service dashboards: free.
-- Twelve log-derived metrics at one point per window: well below `1 RUB/month`
-  at the current cardinality.
-- Sixteen continuously evaluated alerts: about `17.30 RUB/month` at the current
-  tariff of `1.5 RUB / 1000 alert-hours`.
+- Sixteen log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
+  no separate price for them; log ingest is billed by written volume.
+- Eighteen alerts: sixteen regular ones and two multi-alerts decomposed by
+  `resource_id` over three functions. With all six sub-alerts evaluated all
+  month, `22 × 24 × 30 / 1000 × 1.5 ≈ 23.76 RUB/month` at
+  `1.5 RUB / 1000 alert-hours` (price since 18.06.2026). The page bills alerts
+  "или подалертов" in alert-hours and has no separate rule for multi-alerts.
 - Telegram and email notification channels: no separate charge; SMS and calls
   are not enabled.
 - Cloud Logging retains 14 days. Storage cost must be checked against actual

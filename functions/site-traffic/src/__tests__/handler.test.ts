@@ -118,3 +118,33 @@ test('supports preflight and rejects unsupported methods', async () => {
   assert.equal((await handler(event({ httpMethod: 'OPTIONS', body: null }))).statusCode, 204);
   assert.equal((await handler(event({ httpMethod: 'GET', body: null }))).statusCode, 405);
 });
+
+// #144, docs/backend-architecture.md rule 6: a logger that cannot be created or
+// cannot write never changes status, body or headers.
+for (const [failure, loggerFactory] of Object.entries({
+  factory_throws: (): LoggerLike => {
+    throw new Error('logger factory failed');
+  },
+  write_throws: (): LoggerLike => ({
+    info() {
+      throw new Error('stdout write failed');
+    },
+  }),
+})) {
+  for (const [name, request] of Object.entries({
+    page_view: event(),
+    invalid_payload: event({ body: '{' }),
+    foreign_origin: event({ headers: { origin: 'https://example.com' } }),
+    preflight: event({ httpMethod: 'OPTIONS' }),
+  })) {
+    test(`${failure}: ${name} keeps the response of a working logger`, async () => {
+      process.env.ALLOWED_ORIGINS = 'https://zvenfit.ru';
+      const baseline = await createHandler({ loggerFactory: () => new CaptureLogger() })(request, {
+        requestId: 'request-1',
+      });
+      const result = await createHandler({ loggerFactory })(request, { requestId: 'request-1' });
+
+      assert.deepEqual(result, baseline);
+    });
+  }
+}
