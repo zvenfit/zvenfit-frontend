@@ -166,6 +166,17 @@ function mandatoryLabelProblems(conditions, expected) {
   return problems;
 }
 
+// Monium `=` value: a glob with `*`, `?` and `|` alternatives over the whole value.
+function globMatches(pattern, value) {
+  return pattern
+    .split('|')
+    .some(alternative =>
+      new RegExp(`^${alternative.replace(/[.+^${}()[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`).test(
+        value,
+      ),
+    );
+}
+
 const AGGREGATE_LABELS = ['project', 'cluster', 'service', 'name'];
 const logMetricsById = new Map(config.logMetrics.map(metric => [metric.id, metric]));
 
@@ -201,11 +212,18 @@ function selectorProblems(conditions, { metricIds } = {}) {
     const { label } = condition;
     // Only exact equalities, as in every current query: resource_id>0 casts a cloud ID to a number and fails,
     // resource_id="-" keeps only series without the label, a glob widens the filter.
-    const { error } = exactLabelValue([condition], label);
+    const { value, error } = exactLabelValue([condition], label);
     if (error) problems.push(error);
     for (const name of aggregates) {
-      if (!(logMetricsById.get(name).grouping || []).includes(label)) {
+      const metric = logMetricsById.get(name);
+      if (!(metric.grouping || []).includes(label)) {
         problems.push(`${label}: ${name} does not emit it in grouping`);
+      }
+      // The aggregate keeps only records matching its own filter on this label: another value reads nothing
+      // (owner's review of e7eac91: meta.service="zvenfit-fitbase-schedule" on the YDB chart stayed green).
+      const pattern = metric.filters?.[label];
+      if (value !== undefined && pattern !== undefined && !globMatches(pattern, value)) {
+        problems.push(`${label}="${value}": ${name} keeps only ${label}="${pattern}"`);
       }
     }
   }
@@ -329,7 +347,19 @@ test('every log-aggregate chart reads the aggregate service and filters only by 
     ]) {
       assert.notDeepEqual(mutate(index, change), [], `${title}: ${name}`);
     }
+    // A value the aggregate filters out (owner's review of e7eac91), on every chart that filters meta.service.
+    if (/meta\.service\s*=\s*"zvenfit-lead-intake"/.test(aggregateCharts[index].target.query)) {
+      const outside = query =>
+        query.replace(/meta\.service\s*=\s*"zvenfit-lead-intake"/, 'meta.service = "zvenfit-fitbase-schedule"');
+      assert.notDeepEqual(mutate(index, outside), [], `${title}: meta.service outside the aggregate filter`);
+    }
   }
+  assert.deepEqual(
+    ['zvenfit-lead-intake', '*', 'a|b*'].map((pattern, index) => globMatches(pattern, ['zvenfit-lead-intake', 'x', 'bc'][index])),
+    [true, true, true],
+  );
+  assert.equal(globMatches('zvenfit-lead-intake', 'zvenfit-fitbase-schedule'), false);
+  assert.equal(globMatches('a.c', 'abc'), false);
 });
 
 test('alerts over log aggregates read their own aggregate and filter only by labels it emits', () => {
@@ -356,6 +386,11 @@ test('alerts over log aggregates read their own aggregate and filter only by lab
     [],
   );
   assert.notDeepEqual(alertProblems({ ...storage, decomposeBy: ['version_id'] }), []);
+  const otherService = storage.metricSelector.replace(
+    'meta.service="zvenfit-lead-intake"',
+    'meta.service="zvenfit-fitbase-schedule"',
+  );
+  assert.notDeepEqual(alertProblems({ ...storage, metricSelector: otherService }), []);
   // Another aggregate's name, and both markers of an aggregate query gone: metricId still names the aggregate.
   const sibling = config.logMetrics.find(item => item.id !== storage.metricId).id;
   for (const metricSelector of [
