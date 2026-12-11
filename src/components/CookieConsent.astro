@@ -16,7 +16,7 @@ const phraseIndex = prompt?.indexOf(phrase) ?? -1;
 ---
 <link rel="stylesheet" href={consentCss}>
 <section class="cookie-consent" data-cookie-consent={JSON.stringify(settings)} aria-label="Настройки cookie" hidden>
-  {mode !== 'disabled' && <button class="cookie-consent__close" type="button" data-cookie-deny aria-label="Закрыть без согласия"></button>}
+  {mode !== 'disabled' && <button class="cookie-consent__close" type="button" data-cookie-deny aria-label="Закрыть без согласия"><span aria-hidden="true"></span></button>}
   {mode !== 'disabled' && <p>{phraseIndex < 0 ? <a href="/privacy/#cookies">{prompt}</a> : <Fragment>{prompt?.slice(0, phraseIndex)}<a href="/privacy/#cookies">{phrase}</a>{prompt?.slice(phraseIndex + phrase.length)}</Fragment>}</p>}
   <p data-cookie-status role="status">{mode === 'disabled' && 'Аналитика на сайте отключена.'}</p>
   {mode !== 'disabled' && <div class="cookie-consent__actions">

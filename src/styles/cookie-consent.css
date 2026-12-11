@@ -70,8 +70,13 @@
   color: #f2f2f2;
 }
 
-.cookie-consent__close::before,
-.cookie-consent__close::after {
+.cookie-consent__close > span {
+  display: grid;
+  opacity: 0.6;
+}
+
+.cookie-consent__close > span::before,
+.cookie-consent__close > span::after {
   content: '';
   grid-area: 1 / 1;
   width: 1rem;
@@ -79,11 +84,11 @@
   background: currentColor;
 }
 
-.cookie-consent__close::before {
+.cookie-consent__close > span::before {
   transform: rotate(45deg);
 }
 
-.cookie-consent__close::after {
+.cookie-consent__close > span::after {
   transform: rotate(-45deg);
 }
 
