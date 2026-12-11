@@ -58,6 +58,7 @@ function dependencies(store: StoreMock, overrides: Partial<HandlerDependencies> 
         console.error(JSON.stringify(fields));
       },
     }),
+    logFailureFallback: () => {},
     maxAttempts: () => 12,
     metricsFactory: () => ({ recordGauge() {}, async flush() {} }),
     notificationSender: async () => {},

@@ -139,6 +139,18 @@ test('reports the schedule aggregates of a snapshot from before #123 until both 
   assert.deepEqual(diffMonitoringState(config, snapshot), []);
 });
 
+test('reports a half-applied migration: new selector with the old grouping', () => {
+  // Snapshot taken from the live card after only the selector was switched (#146): grouping stays old.
+  const snapshot = liveSnapshot();
+  const metric = snapshot.logMetrics.find(item => item.id === 'zvenfit_fitbase_errors_5m');
+  metric.grouping = ['meta.application', 'meta.environment', 'meta.service', 'resource_id'];
+
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'logMetrics.zvenfit_fitbase_errors_5m.grouping: expected [], received ' +
+      '["meta.application","meta.environment","meta.service","resource_id"]',
+  ]);
+});
+
 test('ignores ordering-only differences in label and channel collections', () => {
   const snapshot = liveSnapshot();
   snapshot.logMetrics.find(item => item.id === 'zvenfit_site_page_views_by_class_5m').grouping.reverse();

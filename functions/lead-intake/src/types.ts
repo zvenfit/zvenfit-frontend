@@ -102,6 +102,8 @@ export interface LeadStore {
 
 export interface HandlerDependencies {
   loggerFactory(context?: FunctionContext): LoggerLike;
+  /** Last-resort output used only when the primary failure record was lost. */
+  logFailureFallback(event: string): void;
   maxAttempts(): number;
   metricsFactory(context: FunctionContext | undefined, logger: LoggerLike): ApplicationMetrics;
   notificationSender(lead: ClaimedLead, options?: { signal?: AbortSignal }): Promise<void>;

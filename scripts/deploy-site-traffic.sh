@@ -83,7 +83,7 @@ yc serverless function version create \
   --memory="${MEMORY}" \
   --execution-timeout="${TIMEOUT}" \
   --source-path="${SOURCE_DIR}" \
-  "${VERSION_TAG_ARGS[@]}" \
+  ${VERSION_TAG_ARGS[@]+"${VERSION_TAG_ARGS[@]}"} \
   --environment "DEPLOYMENT_ENVIRONMENT=${DEPLOYMENT_ENVIRONMENT_VALUE}" \
   --environment "ALLOWED_ORIGINS=${ALLOWED_ORIGINS}" \
   --environment "LOG_LEVEL=${LOG_LEVEL}" \

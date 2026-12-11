@@ -168,22 +168,26 @@ export function createHandler(dependencies: HandlerDependencies): CloudHandler {
     }
 
     const userAgent = headerValue(event.headers, 'user-agent').slice(0, 4096);
-    const logger = dependencies.loggerFactory(context);
-    logger.info(
-      {
-        event: 'site_page_view',
-        traffic_class: classifyTraffic(userAgent, parsed.payload.webdriver),
-        host: parsed.url.host,
-        page: normalizePage(parsed.url.pathname),
-        url: parsed.payload.url,
-        referrer: parsed.payload.referrer,
-        ip: sourceIp(event),
-        user_agent: userAgent,
-        page_view_id: parsed.payload.page_view_id,
-        webdriver: parsed.payload.webdriver,
-      },
-      'site_page_view',
-    );
+    const pageView = {
+      event: 'site_page_view',
+      traffic_class: classifyTraffic(userAgent, parsed.payload.webdriver),
+      host: parsed.url.host,
+      page: normalizePage(parsed.url.pathname),
+      url: parsed.payload.url,
+      referrer: parsed.payload.referrer,
+      ip: sourceIp(event),
+      user_agent: userAgent,
+      page_view_id: parsed.payload.page_view_id,
+      webdriver: parsed.payload.webdriver,
+    };
+    // Telemetry must never change the client response (#144, docs/backend-architecture.md
+    // rule 6): a logger that cannot be created or cannot write is dropped and the
+    // response stays 204. This function has no failure response, so no fallback line.
+    try {
+      dependencies.loggerFactory(context).info(pageView, 'site_page_view');
+    } catch {
+      // The page view record is lost; the client response does not change.
+    }
 
     return response(204, origin);
   };

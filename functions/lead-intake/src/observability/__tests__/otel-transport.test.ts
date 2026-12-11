@@ -95,6 +95,7 @@ function fixture(stalledStage: StalledStage) {
             return exporter;
           }),
       }),
+    logFailureFallback: () => {},
     maxAttempts: () => 12,
     notificationSender: async () => assert.fail('an empty queue must not send notifications'),
     now: () => new Date(),

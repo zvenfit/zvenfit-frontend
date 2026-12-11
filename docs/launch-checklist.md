@@ -166,5 +166,5 @@ error. Одобрение ревьюера не требуется; обход �
 
 - Импорт исторических заявок: [`setup.md`](setup.md#импорт-старых-заявок-из-telegram).
 - Ротация токенов и ключей: [`setup.md`](setup.md#ротация-секретов).
-- Проверка Telegram/email notification channels синтетическими событиями: [`monitoring.md`](monitoring.md#проверка-доставки-алертов).
+- Проверка доставки в Telegram/email — по истории алертов на реальном переходе: [`monitoring.md`](monitoring.md#проверка-доставки-алертов).
 - SmartCaptcha: подключать только если honeypot и rate limit перестанут сдерживать реальный спам.

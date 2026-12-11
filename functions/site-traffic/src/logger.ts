@@ -2,8 +2,6 @@ import { destination, pino, stdTimeFunctions, type DestinationStream, type Logge
 
 import type { FunctionContext } from './types';
 
-const logger = createLogger();
-
 export function createLogger(output?: DestinationStream): Logger {
   return pino(
     {
@@ -29,6 +27,12 @@ export function createLogger(output?: DestinationStream): Logger {
   );
 }
 
+// Created on first use inside the handler's protected path (#144), so an
+// invalid LOG_LEVEL cannot fail the module import.
+let baseLogger: Logger | undefined;
+
 export function createInvocationLogger(context?: FunctionContext): Logger {
+  const logger = (baseLogger ??= createLogger());
+
   return context?.requestId ? logger.child({ request_id: context.requestId }) : logger;
 }
