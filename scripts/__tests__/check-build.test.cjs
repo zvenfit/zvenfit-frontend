@@ -46,9 +46,7 @@ const consentLoader = '<script src="/_astro/cookie-consent.Ab123456.js" defer></
 function distPage({ mode = 'disabled', route = 'offer/index.html', webflow = 'https://storage.yandexcloud.net/zvenfit/v2/js/webflow.js?v=ci', attributes = '', head = '', body = '<p id="a">x</p>' } = {}) {
   const pagePath = route === '404.html' ? '/404/' : `/${route.replace(/index\.html$/, '')}`;
   const config = JSON.stringify({ mode, path: pagePath, version: `${mode}:test`, attemptBase: 512 }).replace(/"/g, '&quot;');
-  const settings = route === 'privacy/index.html' && mode !== 'disabled'
-    ? '<button type="button" data-cookie-settings hidden>Изменить выбор</button>' : '';
-  return `<!DOCTYPE html><html lang="ru" data-wf-page="69ae68a15d10e15990081f0d"${attributes}><head><meta name="referrer" content="strict-origin">${head}</head><body><section data-cookie-consent="${config}" hidden></section>${consentLoader}${body}${settings}<script src="${webflow}" type="text/javascript" defer></script></body></html>`;
+  return `<!DOCTYPE html><html lang="ru" data-wf-page="69ae68a15d10e15990081f0d"${attributes}><head><meta name="referrer" content="strict-origin">${head}</head><body><section data-cookie-consent="${config}" hidden></section>${consentLoader}${body}<script src="${webflow}" type="text/javascript" defer></script></body></html>`;
 }
 
 // The smallest site the build contract accepts: the pages its full-site checks

@@ -37,13 +37,12 @@ function mount({ saved, savedSession, readBlocked = false, writeBlocked = false,
   });
   const accept = element();
   const deny = element();
-  const close = element();
   const status = element();
   const banner = {
     ...element(),
     hidden: true,
     dataset: { cookieConsent: JSON.stringify({ mode, version: valid.version, durationMs, origin: ORIGIN, path: '/', allowlist, cookies: [], attemptBase }) },
-    querySelector: name => ({ '[data-cookie-allow]': accept, '[data-cookie-deny]': deny, '[data-cookie-close]': close, '[data-cookie-status]': status })[name],
+    querySelector: name => ({ '[data-cookie-allow]': accept, '[data-cookie-deny]': deny, '[data-cookie-status]': status })[name],
   };
   const document = {
     querySelector: name => name === '[data-cookie-consent]' ? banner : null,

@@ -187,14 +187,8 @@ function built_routes_have_no_eager_trackers(route, html, frame, errors) {
     errors.push(`${route} must have exactly one strict-origin referrer policy`);
   }
   const config = readCookieConfig(document, 'data-cookie-consent');
-  const settingsControls = findElements(document, node => attributeValue(node, 'data-cookie-settings') !== undefined);
-  if (route === 'privacy/index.html' && config?.mode !== 'disabled') {
-    if (settingsControls.length !== 1 || settingsControls[0].tagName !== 'button' ||
-        attributeValue(settingsControls[0], 'hidden') === undefined) {
-      errors.push(`${route} must have one script-enabled cookie settings button`);
-    }
-  } else if (settingsControls.length > 0) {
-    errors.push(`${route} exposes cookie settings outside the active privacy notice`);
+  if (findElements(document, node => attributeValue(node, 'data-cookie-settings') !== undefined).length > 0) {
+    errors.push(`${route} has a legacy cookie settings control`);
   }
   if (!config || config.mode !== frame?.mode || config.path !== canonicalCookiePath(route) ||
       config.path.length > 250 || Object.hasOwn(config, 'counterId') ||

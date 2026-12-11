@@ -4,12 +4,10 @@
   const config = JSON.parse(region.dataset.cookieConsent);
   const key = 'zvenfit_cookie_consent';
   const pendingDeny = 'pending-deny';
-  const close = region.querySelector('[data-cookie-close]');
   const status = region.querySelector('[data-cookie-status]');
   const available = config.mode !== 'disabled' && window.location.origin === config.origin;
   const protocol = 'zvenfit:analytics:';
   let channel;
-  let opener;
   let allowedRecord = null;
   let generation = 0;
   let current = null;
@@ -87,12 +85,6 @@
     revoke();
     status.textContent = 'Не удалось сохранить настройки cookie. Аналитика в этой вкладке отключена.';
     region.hidden = false;
-  }
-  function closeSettings() {
-    region.hidden = true;
-    close.hidden = true;
-    opener?.focus();
-    opener = null;
   }
   function stop() {
     const previous = current;
@@ -286,7 +278,7 @@
     }
     blockedInTab = null;
     status.textContent = '';
-    closeSettings();
+    region.hidden = true;
     if (choice === 'allow') {
       started = allowedRecord !== null && started;
       allowedRecord = raw;
@@ -325,7 +317,6 @@
       delete region.dataset.cookieFlow;
     }
   });
-  close.addEventListener('click', closeSettings);
   if (typeof window.ResizeObserver === 'function') {
     const observer = new window.ResizeObserver(() => {
       const fixed = !region.hidden && window.getComputedStyle(region).position === 'fixed';
@@ -341,16 +332,6 @@
     status.textContent = 'Аналитика на сайте отключена.';
 
     return;
-  }
-  const settings = document.querySelector('[data-cookie-settings]');
-  if (settings) {
-    settings.hidden = false;
-    settings.addEventListener('click', () => {
-      opener = settings;
-      close.hidden = false;
-      region.hidden = false;
-      region.focus();
-    });
   }
   region.querySelector('[data-cookie-allow]').addEventListener('click', () => save('allow'));
   region.querySelector('[data-cookie-deny]').addEventListener('click', () => save('deny'));
