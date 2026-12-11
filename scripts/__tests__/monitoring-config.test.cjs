@@ -263,13 +263,13 @@ function mandatoryLabelProblems(conditions, expected) {
 
 // Monium `=` value: a glob with `*`, `?` and `|` alternatives over the whole value.
 function globMatches(pattern, value) {
-  return pattern
-    .split('|')
-    .some(alternative =>
-      new RegExp(`^${alternative.replace(/[.+^${}()[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`).test(
-        value,
-      ),
-    );
+  return pattern.split('|').some(alternative => {
+    const source = alternative
+      .replace(/[.+^${}()[\]\\]/g, '\\$&')
+      .replace(/\*/g, '.*')
+      .replace(/\?/g, '.');
+    return new RegExp(`^${source}$`, 's').test(value);
+  });
 }
 
 const AGGREGATE_LABELS = ['project', 'cluster', 'service', 'name'];
@@ -554,9 +554,10 @@ test('log metrics preserve the live taxonomy required to isolate products and fu
     assert.deepEqual(metric.grouping, applicationGrouping, `${metricId} has stale taxonomy grouping`);
   }
 
+  // System lines in __serverless-functions__ name the function only by resource_id, which the selector pins (#123).
   for (const metricId of ['zvenfit_schedule_runtime_errors_1m', 'zvenfit_schedule_client_cancellations_5m']) {
     const metric = config.logMetrics.find(item => item.id === metricId);
-    assert.deepEqual(metric.grouping, ['resource_id']);
+    assert.deepEqual(metric.grouping, []);
   }
 });
 
@@ -577,8 +578,7 @@ test('every monitored event exists in application code and documentation', () =>
 test('every log metric declares an application event or an exact platform selector', () => {
   for (const metric of config.logMetrics) {
     const hasEvents = Array.isArray(metric.events) && metric.events.length > 0;
-    const hasPlatformSelector =
-      ['platform-runtime', 'serverless-functions-log'].includes(metric.sourceType) && typeof metric.selector === 'string';
+    const hasPlatformSelector = metric.sourceType === 'serverless-functions-log' && typeof metric.selector === 'string';
 
     assert.equal(hasEvents || hasPlatformSelector, true, `${metric.id} has no log source`);
   }
@@ -774,6 +774,50 @@ test('lead health alerts select the same canonical taxonomy emitted by the funct
   assert.deepEqual(backlog.labels, expectedLabels);
 });
 
+// Production schedule function (zvenfit-fitbase-schedule) and the selectors of its system-line aggregates (#123).
+const SCHEDULE_FUNCTION_ID = 'd4e80noc1hjn2g8u0beq';
+const SCHEDULE_RUNTIME_SELECTOR =
+  '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message!=*"Code: 499"}';
+const SCHEDULE_CANCELLATION_SELECTOR =
+  '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message=*"Code: 499"}';
+
+// Conditions of a Monium log selector with the meaning the schedule selectors rely on (#123): `=` — glob over the
+// whole value (`*`, `?`, alternatives `a|b`; the docs do not state its letter case, the model compares exactly and no
+// assertion relies on it), `!=` — its negation, `=*` — substring in any letter case, `!=*` — its negation. Any other
+// operator, quoting or token fails the parse, and so does `=*` outside message and meta.* or with a glob substring
+// (documented, not modelled).
+function parseLogSelector(selector) {
+  const body = /^\{(.*)\}$/s.exec(selector)?.[1];
+  if (body === undefined) throw new Error(`not a log selector: ${selector}`);
+  const conditions = [];
+  for (let rest = body; rest.trim() !== ''; ) {
+    const match = /^\s*([\w.-]+)\s*(!=\*|=\*|!=|=)\s*"([^"]*)"\s*(?:,|$)/.exec(rest);
+    if (!match) throw new Error(`unsupported condition in ${selector}: ${rest.trim()}`);
+    const [, label, operator, value] = match;
+    if (operator.endsWith('*') && (!/^(message|meta\..+)$/.test(label) || /[*?|]/.test(value))) {
+      throw new Error(`substring condition outside the model in ${selector}: ${rest.trim()}`);
+    }
+    conditions.push({ label, operator, value });
+    rest = rest.slice(match[0].length);
+  }
+  return conditions;
+}
+
+// Whether a log record (its labels, message included) matches the selector. A label the record lacks fails the
+// check: the records below carry every label the selectors read.
+function matchesLogSelector(selector, record) {
+  return parseLogSelector(selector).every(({ label, operator, value }) => {
+    if (!Object.hasOwn(record, label)) throw new Error(`the record has no label ${label}`);
+    const contains = record[label].toLowerCase().includes(value.toLowerCase());
+    return {
+      '=': globMatches(value, record[label]),
+      '!=': !globMatches(value, record[label]),
+      '=*': contains,
+      '!=*': !contains,
+    }[operator];
+  });
+}
+
 test('runtime multialert covers every production function and keeps schedule cancellations separate', () => {
   const generalRuntimeAlert = config.alerts.find(alert => alert.id === 'zvenfit_function_runtime_errors');
   const throttlesAlert = config.alerts.find(alert => alert.id === 'zvenfit_function_throttles');
@@ -817,41 +861,217 @@ test('runtime multialert covers every production function and keeps schedule can
   assert.equal(throttlesAlert.groupNotifications, true);
   assert.deepEqual(throttlesAlert.notificationChannelIds, config.notificationPolicy.channelIds);
 
-  assert.match(scheduleRuntimeMetric.selector, /resource_id="d4e80noc1hjn2g8u0beq"/);
-  assert.match(scheduleRuntimeMetric.selector, /resource_type="serverless\.function"/);
-  assert.doesNotMatch(scheduleRuntimeMetric.selector, /d4ea7c6tcac97hu62rab/);
-  assert.match(scheduleRuntimeMetric.selector, /level="ERROR"/);
-  assert.match(scheduleRuntimeMetric.selector, /message!=\*"Code: 499"/);
-  assert.equal(scheduleRuntimeMetric.synthetic, false);
-  assert.equal(scheduleRuntimeMetric.window, '1m');
-  assert.equal(scheduleRuntimeAlert.metricId, scheduleRuntimeMetric.id);
-  assert.deepEqual(
-    {
-      aggregation: scheduleRuntimeAlert.aggregation,
-      warning: scheduleRuntimeAlert.warning,
-      alarm: scheduleRuntimeAlert.alarm,
-      window: scheduleRuntimeAlert.window,
-      delay: scheduleRuntimeAlert.delay,
-    },
-    { aggregation: 'max', warning: 0, alarm: 0.5, window: '5m', delay: '3m' },
-  );
-
-  assert.match(cancellationMetric.selector, /resource_id="d4e80noc1hjn2g8u0beq"/);
-  assert.match(cancellationMetric.selector, /message=\*"Code: 499"/);
-  assert.equal(cancellationMetric.synthetic, false);
-  assert.equal(cancellationMetric.window, '5m');
-  assert.equal(cancellationAlert.metricId, cancellationMetric.id);
-  assert.deepEqual(
-    {
-      aggregation: cancellationAlert.aggregation,
-      warning: cancellationAlert.warning,
-      alarm: cancellationAlert.alarm,
-      window: cancellationAlert.window,
-      delay: cancellationAlert.delay,
-    },
-    { aggregation: 'sum', warning: 0, alarm: 9.5, window: '10m', delay: '3m' },
-  );
+  // Both aggregates read system lines of the production schedule function in __serverless-functions__ (#123): the
+  // five-minute counter takes client cancellations (Code: 499), the one-minute counter any other system ERROR.
+  // Application records (source="user") belong to zvenfit_fitbase_errors_5m.
+  assert.deepEqual(scheduleRuntimeMetric, {
+    id: 'zvenfit_schedule_runtime_errors_1m',
+    sourceType: 'serverless-functions-log',
+    selector: SCHEDULE_RUNTIME_SELECTOR,
+    aggregation: 'count',
+    window: '1m',
+    grouping: [],
+    synthetic: false,
+  });
+  assert.deepEqual(cancellationMetric, {
+    id: 'zvenfit_schedule_client_cancellations_5m',
+    sourceType: 'serverless-functions-log',
+    selector: SCHEDULE_CANCELLATION_SELECTOR,
+    aggregation: 'count',
+    window: '5m',
+    grouping: [],
+    synthetic: false,
+  });
+  // Without grouping the output series has only the labels of logging_aggregates: the alerts read it by name. A filter
+  // by resource_id or meta.* would match no series, and noData: OK would keep the alert green.
+  const scheduleLabels = {
+    application: 'zvenfit-frontend',
+    environment: 'production',
+    service: 'zvenfit-fitbase-schedule',
+    resource_id: 'zvenfit-fitbase-schedule',
+  };
+  assert.deepEqual(scheduleRuntimeAlert, {
+    id: 'zvenfit_schedule_runtime_errors',
+    displayName: 'ZvenFit · Расписание: серверные ошибки',
+    metricId: 'zvenfit_schedule_runtime_errors_1m',
+    metricSelector:
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_runtime_errors_1m"}',
+    aggregation: 'max',
+    operator: '>',
+    warning: 0,
+    alarm: 0.5,
+    window: '5m',
+    delay: '3m',
+    noData: 'OK',
+    labels: scheduleLabels,
+  });
+  assert.deepEqual(cancellationAlert, {
+    id: 'zvenfit_schedule_cancellations',
+    displayName: 'ZvenFit · Расписание: отмены клиентом',
+    metricId: 'zvenfit_schedule_client_cancellations_5m',
+    metricSelector:
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_client_cancellations_5m"}',
+    aggregation: 'sum',
+    operator: '>',
+    warning: 0,
+    alarm: 9.5,
+    window: '10m',
+    delay: '3m',
+    noData: 'OK',
+    labels: scheduleLabels,
+  });
   assert.doesNotMatch(monitoringDocs, /кнопк[^\n]*тестирован[^\n]*канал/i);
+});
+
+test('selector evaluator reproduces the console check of the 25.11 cancellation line', () => {
+  const base =
+    '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR"';
+  // 25.11.2026 19:00–19:15 МСК (#123): `=*` found the 19:07 cancellation line and `!=*` nothing, so the window held
+  // this one system ERROR line. The request ID was not copied; the one here is made up.
+  const line = {
+    project: 'folder__b1ge1e4iopttj79hfdfm',
+    cluster: 'default',
+    service: '__serverless-functions__',
+    resource_id: 'd4e80noc1hjn2g8u0beq',
+    source: 'system',
+    level: 'ERROR',
+    message: 'ERROR RequestID: 6f1d0c2a-0000-4000-8000-000000000001 Code: 499 Message: Request cancelled',
+  };
+  const count = condition => [line].filter(record => matchesLogSelector(`${base}, ${condition}}`, record)).length;
+  assert.equal(count('message=*"Code: 499"'), 1);
+  assert.equal(count('message!=*"Code: 499"'), 0);
+  assert.equal(count('message="Code: 499"'), 0);
+
+  assert.equal(matchesLogSelector('{message="Code: 499"}', { message: 'Code: 499' }), true);
+  assert.equal(matchesLogSelector('{message="*Code: 499*"}', line), true);
+  assert.equal(matchesLogSelector('{message="START*|*Request cancelled"}', line), true);
+  // Each alternative covers the whole value: neither the prefix ERROR nor the substring Code: 499 is enough.
+  assert.equal(matchesLogSelector('{message="ERROR|Code: 499"}', line), false);
+  assert.equal(matchesLogSelector('{message="ERROR RequestID: ????????-*"}', line), true);
+  assert.equal(matchesLogSelector('{message!="Code: 499"}', line), true);
+  assert.equal(matchesLogSelector('{message=*"code: 499 message"}', line), true);
+  assert.equal(matchesLogSelector('{message!=*"CODE: 499"}', line), false);
+  for (const selector of [
+    '{message=="x"}',
+    '{message!=="x"}',
+    '{message=~"x"}',
+    '{message!~"x"}',
+    "{message='x'}",
+    '{message=x}',
+    '{message>"x"}',
+    '{message="x" level="ERROR"}',
+    'message="x"',
+    '{level=*"ERROR"}',
+    '{message=*"Code: 4*"}',
+    '{message!=*"Code: 499|x"}',
+  ]) {
+    assert.throws(() => parseLogSelector(selector), Error, selector);
+  }
+  assert.throws(() => matchesLogSelector('{level="ERROR"}', { message: 'x' }), /no label level/);
+});
+
+test('schedule aggregates count a client cancellation only as a cancellation and other system errors only as runtime errors', () => {
+  const runtime = config.logMetrics.find(item => item.id === 'zvenfit_schedule_runtime_errors_1m').selector;
+  const cancellations = config.logMetrics.find(item => item.id === 'zvenfit_schedule_client_cancellations_5m').selector;
+  // Synthetic lines with made-up request IDs. The cancellation text is that of the 25.11 line; the other system texts
+  // only illustrate: the runtime counter takes any system ERROR without Code: 499.
+  const line = (message, labels = {}) => ({
+    project: 'folder__b1ge1e4iopttj79hfdfm',
+    cluster: 'default',
+    service: '__serverless-functions__',
+    resource_id: SCHEDULE_FUNCTION_ID,
+    source: 'system',
+    level: 'ERROR',
+    message,
+    ...labels,
+  });
+  const cancellation = 'ERROR RequestID: 6f1d0c2a-0000-4000-8000-000000000001 Code: 499 Message: Request cancelled';
+  const timeout = 'ERROR RequestID: 6f1d0c2a-0000-4000-8000-000000000002 Code: 504 Message: Execution timeout exceeded';
+  const RUNTIME = [true, false];
+  const CANCELLATION = [false, true];
+  const NEITHER = [false, false];
+  const cases = [
+    ['system Code: 499', line(cancellation), CANCELLATION],
+    ['system Code: 499 in upper case', line(cancellation.toUpperCase()), CANCELLATION],
+    ['system timeout', line(timeout), RUNTIME],
+    ['system timeout with 499 in the request ID', line(timeout.replace('000000000002', '000000004990')), RUNTIME],
+    [
+      'system ERROR without a code',
+      line('ERROR RequestID: 6f1d0c2a-0000-4000-8000-000000000003 Runtime exited'),
+      RUNTIME,
+    ],
+    ['system START', line('START RequestID: 6f1d0c2a-0000-4000-8000-000000000004', { level: 'INFO' }), NEITHER],
+    ['system END', line('END RequestID: 6f1d0c2a-0000-4000-8000-000000000004', { level: 'INFO' }), NEITHER],
+    ['system REPORT', line('REPORT RequestID: 6f1d0c2a-0000-4000-8000-000000000004', { level: 'INFO' }), NEITHER],
+    ['application ERROR', line('fitbase_schedule_error', { source: 'user' }), NEITHER],
+    ['application ERROR with Code: 499 in the message', line(cancellation, { source: 'user' }), NEITHER],
+    [
+      'system Code: 499 with another message text',
+      line('ERROR RequestID: 6f1d0c2a-0000-4000-8000-000000000005 Code: 499 Message: Client closed request'),
+      CANCELLATION,
+    ],
+    [
+      'system error with another code and Request cancelled in the text',
+      line('ERROR RequestID: 6f1d0c2a-0000-4000-8000-000000000006 Code: 502 Message: Request cancelled'),
+      RUNTIME,
+    ],
+  ];
+  // A line that differs from a counted one in a single label is counted by neither.
+  for (const [label, value] of [
+    ['project', 'folder__other'],
+    ['cluster', 'other'],
+    ['service', 'default'],
+    ['resource_id', 'd4ea7c6tcac97hu62rab'],
+    ['source', 'user'],
+    ['level', 'WARN'],
+    ['level', 'INFO'],
+    ['level', 'FATAL'],
+  ]) {
+    cases.push([`Code: 499 with ${label}=${value}`, line(cancellation, { [label]: value }), NEITHER]);
+    cases.push([`timeout with ${label}=${value}`, line(timeout, { [label]: value }), NEITHER]);
+  }
+
+  for (const [name, record, expected] of cases) {
+    assert.deepEqual([matchesLogSelector(runtime, record), matchesLogSelector(cancellations, record)], expected, name);
+  }
+});
+
+test('docs show the schedule system-line selectors verbatim and pin the production schedule function', () => {
+  const operationsDocs = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
+  // The same cloud ID as the runbook selector of the schedule application records (Fitbase).
+  const runbookId = /Расписание\/Fitbase \(production\):\s*```text\s*\{[^}\n]*resource_id="([^"]+)"/.exec(
+    operationsDocs,
+  )?.[1];
+  assert.equal(runbookId, SCHEDULE_FUNCTION_ID);
+  for (const metricId of ['zvenfit_schedule_runtime_errors_1m', 'zvenfit_schedule_client_cancellations_5m']) {
+    const metric = config.logMetrics.find(item => item.id === metricId);
+    assert.deepEqual(
+      parseLogSelector(metric.selector).filter(item => item.label === 'resource_id'),
+      [{ label: 'resource_id', operator: '=', value: SCHEDULE_FUNCTION_ID }],
+      metricId,
+    );
+    assert.ok(monitoringDocs.includes(metric.selector), `docs/monitoring.md shows another ${metricId} selector`);
+    assert.ok(
+      operationsDocs.includes(metric.selector),
+      `docs/monitoring-operations.md shows another ${metricId} selector`,
+    );
+    const alert = config.alerts.find(item => item.metricId === metricId);
+    assert.ok(monitoringDocs.includes(alert.metricSelector), `docs/monitoring.md shows another ${alert.id} query`);
+  }
+  // The selectors before #123 read service="default" with resource_type and found nothing.
+  assert.doesNotMatch(`${monitoringDocs}\n${operationsDocs}`, /resource_type=/);
+
+  const section = (from, to) => {
+    const start = monitoringDocs.indexOf(from);
+    const end = monitoringDocs.indexOf(to, start);
+    assert.ok(start >= 0 && end > start, `docs/monitoring.md has no section ${from}`);
+    return monitoringDocs.slice(start, end);
+  };
+  const runtimeDocs = section('### 10. Schedule runtime errors', '### 11. Schedule client cancellations');
+  assert.match(runtimeDocs, /Пробел в наблюдении/);
+  assert.match(runtimeDocs, /`zvenfit_function_runtime_errors`/);
+  const cancellationDocs = section('### 11. Schedule client cancellations', '## Alerts');
+  assert.match(cancellationDocs, /issues\/123#issuecomment-7218760494/);
 });
 
 test('critical lead events use durable log aggregates with exact production selectors', () => {
@@ -1220,7 +1440,7 @@ test('traffic runtime errors page through the shared multialert and legacy state
 });
 
 test('every log selector is isolated by repository and environment', () => {
-  const platformMetrics = config.logMetrics.filter(metric => metric.sourceType === 'platform-runtime');
+  const functionLogMetrics = config.logMetrics.filter(metric => metric.sourceType === 'serverless-functions-log');
 
   assert.equal((monitoringDocs.match(/application="zvenfit-frontend"/g) || []).length >= 8, true);
   assert.equal((monitoringDocs.match(/environment="production"/g) || []).length >= 8, true);
@@ -1230,12 +1450,26 @@ test('every log selector is isolated by repository and environment', () => {
   assert.doesNotMatch(monitoringDocs, /[,{]\s*application="zvenfit-frontend"/);
   assert.doesNotMatch(monitoringDocs, /[,{]\s*environment="production"/);
 
-  assert.equal(platformMetrics.length, 2);
-  for (const metric of platformMetrics) {
-    assert.match(metric.selector, /project="folder__b1ge1e4iopttj79hfdfm"/);
-    assert.match(metric.selector, /cluster="default"/);
-    assert.match(metric.selector, /service="default"/);
-    assert.match(metric.selector, /resource_type="serverless\.function"/);
+  // Records in __serverless-functions__ carry no meta.* labels: the production project and exactly one cloud function
+  // ID isolate the site and the environment. A glob or a second condition on a label would not.
+  assert.ok(functionLogMetrics.some(metric => metric.id === 'zvenfit_schedule_runtime_errors_1m'));
+  assert.ok(functionLogMetrics.some(metric => metric.id === 'zvenfit_schedule_client_cancellations_5m'));
+  for (const metric of functionLogMetrics) {
+    const conditions = parseLogSelector(metric.selector);
+    for (const [label, value] of [
+      ['project', config.project],
+      ['cluster', 'default'],
+      ['service', '__serverless-functions__'],
+      ['resource_id', undefined],
+      ['source', undefined],
+    ]) {
+      const matches = conditions.filter(item => item.label === label);
+      assert.equal(matches.length, 1, `${metric.id}: ${matches.length} conditions on ${label}`);
+      assert.equal(matches[0].operator, '=', `${metric.id}: ${label}${matches[0].operator}`);
+      if (value !== undefined) assert.equal(matches[0].value, value, `${metric.id}: ${label}`);
+    }
+    assert.match(conditions.find(item => item.label === 'resource_id').value, /^[a-z0-9]{20}$/, metric.id);
+    assert.match(conditions.find(item => item.label === 'source').value, /^(user|system)$/, metric.id);
   }
 });
 

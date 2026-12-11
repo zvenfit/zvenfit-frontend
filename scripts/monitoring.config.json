@@ -303,20 +303,20 @@
     },
     {
       "id": "zvenfit_schedule_runtime_errors_1m",
-      "sourceType": "platform-runtime",
-      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"default\", resource_type=\"serverless.function\", resource_id=\"d4e80noc1hjn2g8u0beq\", level=\"ERROR\", message!=*\"Code: 499\"}",
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", resource_id=\"d4e80noc1hjn2g8u0beq\", source=\"system\", level=\"ERROR\", message!=*\"Code: 499\"}",
       "aggregation": "count",
       "window": "1m",
-      "grouping": ["resource_id"],
+      "grouping": [],
       "synthetic": false
     },
     {
       "id": "zvenfit_schedule_client_cancellations_5m",
-      "sourceType": "platform-runtime",
-      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"default\", resource_type=\"serverless.function\", resource_id=\"d4e80noc1hjn2g8u0beq\", level=\"ERROR\", message=*\"Code: 499\"}",
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", resource_id=\"d4e80noc1hjn2g8u0beq\", source=\"system\", level=\"ERROR\", message=*\"Code: 499\"}",
       "aggregation": "count",
       "window": "5m",
-      "grouping": ["resource_id"],
+      "grouping": [],
       "synthetic": false
     },
     {
