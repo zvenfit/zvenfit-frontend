@@ -19,6 +19,7 @@
 
 .cookie-consent[hidden],
 .cookie-consent [hidden],
+.cookie-settings-control[hidden],
 .cookie-consent[data-cookie-disabled] .cookie-consent__actions,
 .cookie-consent [role='status']:empty {
   display: none;
@@ -64,7 +65,8 @@
 }
 
 .cookie-consent:focus-visible,
-.cookie-consent :focus-visible {
+.cookie-consent :focus-visible,
+.cookie-settings-control:focus-visible {
   outline: 2px solid #00d10e;
   outline-offset: 3px;
 }
@@ -82,7 +84,17 @@ html:has(.w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], input:focus,
   --cookie-consent-space: 0px;
 }
 
-.cookie-settings-mobile-only {
+.cookie-settings-control {
+  min-height: 2.75rem;
+  padding-inline: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.privacy-footer-mobile-only {
   display: none;
 }
 
@@ -113,7 +125,7 @@ body:has(.w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], input:focus,
 }
 
 @media (max-width: 767px) {
-  .cookie-settings-mobile-only {
+  .privacy-footer-mobile-only {
     display: flex;
     justify-content: center;
     padding: 1rem;

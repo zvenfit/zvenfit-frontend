@@ -318,16 +318,6 @@
     }
   }
 
-  document.addEventListener('click', event => {
-    const link = event.target.closest?.('[data-cookie-settings]');
-    if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      event.preventDefault();
-      opener = link;
-      close.hidden = false;
-      region.hidden = false;
-      region.focus();
-    }
-  });
   document.addEventListener('focusout', event => {
     if (event.target.matches('input, select, textarea') && region.contains(event.relatedTarget)) {
       region.dataset.cookieFlow = '';
@@ -351,6 +341,16 @@
     status.textContent = 'Аналитика на сайте отключена.';
 
     return;
+  }
+  const settings = document.querySelector('[data-cookie-settings]');
+  if (settings) {
+    settings.hidden = false;
+    settings.addEventListener('click', () => {
+      opener = settings;
+      close.hidden = false;
+      region.hidden = false;
+      region.focus();
+    });
   }
   region.querySelector('[data-cookie-allow]').addEventListener('click', () => save('allow'));
   region.querySelector('[data-cookie-deny]').addEventListener('click', () => save('deny'));

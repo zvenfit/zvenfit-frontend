@@ -43,4 +43,4 @@ if (!withMobile && mobileAnchorId) {
 // Legacy whitespace between the desktop and the mobile section.
 const gap = '\n  ';
 ---
-<FooterDesktop location={location} withGrid={withGrid} withMap={withMap} badges={badges} anchorId={anchorId} />{withMobile ? (<Fragment>{gap}<FooterMobile location={location} withGrid={withGrid} badges={badges} anchorId={mobileAnchorId} /></Fragment>) : <footer class="cookie-settings-mobile-only"><a href="/privacy/#cookies" class="link" data-cookie-settings>Настройки cookie</a></footer>}
+<FooterDesktop location={location} withGrid={withGrid} withMap={withMap} badges={badges} anchorId={anchorId} />{withMobile ? (<Fragment>{gap}<FooterMobile location={location} withGrid={withGrid} badges={badges} anchorId={mobileAnchorId} /></Fragment>) : <footer class="privacy-footer-mobile-only"><a href="/privacy/" class="link">Политика конфиденциальности</a></footer>}

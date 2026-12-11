@@ -75,5 +75,5 @@ const ogSiteName = structuredDataConfig.openGraph?.siteName || structuredDataCon
   <StructuredData pagePath={pagePath} title={title} description={description} />
   {mode === 'staging' && <meta name="robots" content="noindex, nofollow" />}
 </head>
-<body class="body"><slot />{cookieFooter && <footer class="compact-site-footer"><a href="/contacts/platforms/" class="link">Контакты и приложение</a> <a href="/privacy/#cookies" class="link" data-cookie-settings>Настройки cookie</a></footer>}<CookieConsent pagePath={pagePath} /><WebflowRuntime /><slot name="scripts" /></body>
+<body class="body"><slot />{cookieFooter && <footer class="compact-site-footer"><a href="/contacts/platforms/" class="link">Контакты и приложение</a> <a href="/privacy/" class="link">Политика конфиденциальности</a></footer>}<CookieConsent pagePath={pagePath} /><WebflowRuntime /><slot name="scripts" /></body>
 </html>

@@ -15,7 +15,8 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: 
   <section id="cookies" aria-labelledby="cookies-heading">
     <h2 id="cookies-heading" class="h3-policy">О cookie и аналитике</h2>
     {cookies.mode === 'disabled' ? <p class="body_txt">Аналитика посещений на сайте отключена.</p> : <p class="body_txt">С вашего разрешения статистика посещений учитывает путь текущей страницы, домен внешнего источника перехода и значения меток источника, канала и кампании из утверждённых перечней. Выбор и версия текста хранятся в браузере {cookies.durationMs / 86_400_000} дн. Данные заявки обрабатываются отдельно.</p>}
-    <p class="body_txt">Изменить выбор можно через ссылку «Настройки cookie» в подвале сайта. Для отзыва согласия выберите «Не согласен». Сайт и форма заявки доступны при любом выборе.</p>
+    {cookies.mode !== 'disabled' && <p class="body_txt">Чтобы отозвать согласие, нажмите «Изменить выбор» и выберите «Не согласен». Сайт и форма заявки доступны при любом выборе.</p>}
+    {cookies.mode !== 'disabled' && <button type="button" class="cookie-settings-control" data-cookie-settings hidden>Изменить выбор</button>}
     <p class="body_txt">При обновлении сайта и отзыве настройки удаляются известные записи старой аналитики, доступные сайту. Cookie других доменов и cookie, недоступные скриптам сайта, можно удалить через настройки браузера. По вопросам ранее собранных данных обращайтесь к оператору по адресу <a href="mailto:zvenfit-reception@yandex.ru" class="link">zvenfit-reception@yandex.ru</a>.</p>
   </section>
   <div class="divider"></div>

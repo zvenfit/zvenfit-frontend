@@ -182,14 +182,20 @@ function built_routes_have_no_eager_trackers(route, html, frame, errors) {
   if (scripts.length !== 1 || !/\bdefer\b/.test(scripts[0][0])) {
     errors.push(`${route} must have one deferred cookie settings script`);
   }
-  if (!/<a\b[^>]*href="\/privacy\/#cookies"[^>]*data-cookie-settings[^>]*>Настройки cookie<\/a>/i.test(html)) {
-    errors.push(`${route} has no cookie settings fallback link`);
-  }
   const document = parse(html, { scriptingEnabled: false });
   if (!hasReferrerPolicy(document, 'strict-origin')) {
     errors.push(`${route} must have exactly one strict-origin referrer policy`);
   }
   const config = readCookieConfig(document, 'data-cookie-consent');
+  const settingsControls = findElements(document, node => attributeValue(node, 'data-cookie-settings') !== undefined);
+  if (route === 'privacy/index.html' && config?.mode !== 'disabled') {
+    if (settingsControls.length !== 1 || settingsControls[0].tagName !== 'button' ||
+        attributeValue(settingsControls[0], 'hidden') === undefined) {
+      errors.push(`${route} must have one script-enabled cookie settings button`);
+    }
+  } else if (settingsControls.length > 0) {
+    errors.push(`${route} exposes cookie settings outside the active privacy notice`);
+  }
   if (!config || config.mode !== frame?.mode || config.path !== canonicalCookiePath(route) ||
       config.path.length > 250 || Object.hasOwn(config, 'counterId') ||
       (config.mode !== 'disabled' && (config.attemptBase !== frame.attemptBase || !config.version?.startsWith(`${config.mode}:`)))) {
