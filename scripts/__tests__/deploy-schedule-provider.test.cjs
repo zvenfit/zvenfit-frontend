@@ -62,10 +62,25 @@ test('stand deploys only a private, separately named function with an explicit f
   assert.equal(productionName.status, 1);
   assert.match(productionName.stderr, /stand function name must end with -stand/);
 
-  for (const fault of ['', 'timeout']) {
+  for (const fault of ['', 'crash', 'production', '../index', 'TIMEOUT', ' oom', 'init/../../index']) {
     const result = runDeploy({ DEPLOYMENT_ENVIRONMENT: 'stand', FUNCTION_INVOKER_MODE: 'private', STAND_FAULT: fault });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /STAND_FAULT must be provider, schedule or none/);
+    assert.equal(result.status, 1, fault);
+    assert.match(result.stderr, /STAND_FAULT must be provider, schedule, none, timeout, oom or init/, fault);
+  }
+  // Runtime faults (#123) pass the same private, -stand checks as the application faults and stop at the
+  // first cloud prerequisite.
+  for (const fault of ['timeout', 'oom', 'init']) {
+    const result = runDeploy({ DEPLOYMENT_ENVIRONMENT: 'stand', FUNCTION_INVOKER_MODE: 'private', STAND_FAULT: fault });
+    assert.equal(result.status, 1, fault);
+    assert.match(result.stderr, /install Yandex Cloud CLI|set YC_FOLDER_ID/, fault);
+    assert.doesNotMatch(result.stderr, /stand must|stand uses|STAND_FAULT must|FITBASE_API_TOKEN/, fault);
+    const publicFault = runDeploy({
+      DEPLOYMENT_ENVIRONMENT: 'stand',
+      FUNCTION_INVOKER_MODE: 'public',
+      STAND_FAULT: fault,
+    });
+    assert.equal(publicFault.status, 1, fault);
+    assert.match(publicFault.stderr, /stand must deploy a private function/, fault);
   }
 
   const privateProduction = runDeploy({
@@ -83,6 +98,30 @@ test('stand deploys only a private, separately named function with an explicit f
   });
   assert.equal(valid.status, 1);
   assert.doesNotMatch(valid.stderr, /stand must|STAND_FAULT must|FITBASE_API_TOKEN/);
+});
+
+test('stand keeps the production runtime, memory and timeout', () => {
+  for (const name of ['YC_SCHEDULE_RUNTIME', 'YC_SCHEDULE_MEMORY', 'YC_SCHEDULE_TIMEOUT']) {
+    for (const fault of ['none', 'timeout', 'oom']) {
+      const result = runDeploy({
+        DEPLOYMENT_ENVIRONMENT: 'stand',
+        FUNCTION_INVOKER_MODE: 'private',
+        STAND_FAULT: fault,
+        [name]: { YC_SCHEDULE_RUNTIME: 'nodejs22', YC_SCHEDULE_MEMORY: '1024m', YC_SCHEDULE_TIMEOUT: '120s' }[name],
+      });
+      assert.equal(result.status, 1, `${name} ${fault}`);
+      assert.match(result.stderr, /stand uses the production runtime, memory and timeout/, `${name} ${fault}`);
+    }
+  }
+  // Production and staging keep their overrides.
+  const staging = runDeploy({
+    DEPLOYMENT_ENVIRONMENT: 'staging',
+    FUNCTION_INVOKER_MODE: 'gateway',
+    YC_GATEWAY_SERVICE_ACCOUNT_ID: 'gateway-service-account',
+    YC_SCHEDULE_TIMEOUT: '30s',
+  });
+  assert.equal(staging.status, 1);
+  assert.doesNotMatch(staging.stderr, /stand uses/);
 });
 
 test('stand selects a fixed stand entrypoint per fault and never passes runtime flags or secrets', () => {

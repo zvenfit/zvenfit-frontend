@@ -44,12 +44,17 @@ if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "stand" ]]; then
     echo "deploy-fitbase-schedule: stand function name must end with -stand" >&2
     exit 1
   fi
+  # The runtime faults (#123) are read against the production runtime, memory and execution timeout.
+  if [[ -n "${YC_SCHEDULE_RUNTIME:-}${YC_SCHEDULE_MEMORY:-}${YC_SCHEDULE_TIMEOUT:-}" ]]; then
+    echo "deploy-fitbase-schedule: stand uses the production runtime, memory and timeout; unset YC_SCHEDULE_RUNTIME, YC_SCHEDULE_MEMORY and YC_SCHEDULE_TIMEOUT" >&2
+    exit 1
+  fi
   # Stand records must reach the test metric regardless of the caller's env.
   LOG_LEVEL="info"
   case "${STAND_FAULT_VALUE}" in
-    provider | schedule | none) ;;
+    provider | schedule | none | timeout | oom | init) ;;
     *)
-      echo "deploy-fitbase-schedule: STAND_FAULT must be provider, schedule or none" >&2
+      echo "deploy-fitbase-schedule: STAND_FAULT must be provider, schedule, none, timeout, oom or init" >&2
       exit 1
       ;;
   esac
