@@ -219,9 +219,11 @@ function selectorProblems(conditions, { metricIds } = {}) {
       if (!(metric.grouping || []).includes(label)) {
         problems.push(`${label}: ${name} does not emit it in grouping`);
       }
-      // The aggregate keeps only records matching its own filter on this label: another value reads nothing
-      // (owner's review of e7eac91: meta.service="zvenfit-fitbase-schedule" on the YDB chart stayed green).
-      const pattern = metric.filters?.[label];
+      // The aggregate keeps only records matching its filter on this label: another value reads nothing
+      // (owner's reviews of e7eac91 and 45ec783). Aggregates without their own selector also inherit the
+      // shared source labels (meta.application, meta.environment).
+      const filters = metric.selector ? metric.filters || {} : { ...config.source.labels, ...metric.filters };
+      const pattern = filters[label];
       if (value !== undefined && pattern !== undefined && !globMatches(pattern, value)) {
         problems.push(`${label}="${value}": ${name} keeps only ${label}="${pattern}"`);
       }
@@ -347,11 +349,17 @@ test('every log-aggregate chart reads the aggregate service and filters only by 
     ]) {
       assert.notDeepEqual(mutate(index, change), [], `${title}: ${name}`);
     }
-    // A value the aggregate filters out (owner's review of e7eac91), on every chart that filters meta.service.
-    if (/meta\.service\s*=\s*"zvenfit-lead-intake"/.test(aggregateCharts[index].target.query)) {
-      const outside = query =>
-        query.replace(/meta\.service\s*=\s*"zvenfit-lead-intake"/, 'meta.service = "zvenfit-fitbase-schedule"');
-      assert.notDeepEqual(mutate(index, outside), [], `${title}: meta.service outside the aggregate filter`);
+    // A value the aggregate filters out (owner's reviews of e7eac91 and 45ec783): its own filter and the
+    // inherited source label, on every chart that filters them.
+    for (const [label, from, to] of [
+      ['meta.service', 'zvenfit-lead-intake', 'zvenfit-fitbase-schedule'],
+      ['meta.environment', 'production', 'staging'],
+    ]) {
+      const pattern = new RegExp(`${label.replace('.', '\\.')}\\s*=\\s*"${from}"`);
+      if (pattern.test(aggregateCharts[index].target.query)) {
+        const outside = query => query.replace(pattern, `${label} = "${to}"`);
+        assert.notDeepEqual(mutate(index, outside), [], `${title}: ${label} outside the aggregate filter`);
+      }
     }
   }
   assert.deepEqual(
@@ -391,6 +399,11 @@ test('alerts over log aggregates read their own aggregate and filter only by lab
     'meta.service="zvenfit-fitbase-schedule"',
   );
   assert.notDeepEqual(alertProblems({ ...storage, metricSelector: otherService }), []);
+  const otherEnvironment = storage.metricSelector.replace(
+    'meta.environment="production"',
+    'meta.environment="staging"',
+  );
+  assert.notDeepEqual(alertProblems({ ...storage, metricSelector: otherEnvironment }), []);
   // Another aggregate's name, and both markers of an aggregate query gone: metricId still names the aggregate.
   const sibling = config.logMetrics.find(item => item.id !== storage.metricId).id;
   for (const metricSelector of [
