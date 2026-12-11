@@ -17,6 +17,8 @@ const METRIC_IDS = [
 const configPath = process.argv[2] || path.join(__dirname, 'monitoring.config.json');
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
+const CLOUD_ID = /^[a-z][a-z0-9]{19}$/;
+
 const pinned = METRIC_IDS.map(metricId => {
   const metric = (config.logMetrics || []).find(item => item.id === metricId);
   // Every resource_id condition with any Monium operator: conditions are ANDed, so resource_id="A" next to
@@ -33,6 +35,11 @@ const pinned = METRIC_IDS.map(metricId => {
       `verify-schedule-function-id: ${metricId} must have exactly one condition resource_id="<function ID>" (${error})`,
     );
   }
+  // A Yandex Cloud ID: 20 lowercase letters and digits, starting with a letter. resource_id="", =="*" or =="-"
+  // pass the operator check but match no record of the function (owner's review of 47b47f3).
+  if (!CLOUD_ID.test(value)) {
+    throw new Error(`verify-schedule-function-id: ${metricId} pins resource_id="${value}", not a function ID`);
+  }
   return value;
 });
 if (new Set(pinned).size !== 1) {
@@ -40,8 +47,8 @@ if (new Set(pinned).size !== 1) {
 }
 
 const fn = JSON.parse(fs.readFileSync(0, 'utf8'));
-if (typeof fn?.id !== 'string' || fn.id === '') {
-  throw new Error('verify-schedule-function-id: function JSON has no id');
+if (typeof fn?.id !== 'string' || !CLOUD_ID.test(fn.id)) {
+  throw new Error('verify-schedule-function-id: function JSON has no cloud id');
 }
 
 if (fn.id !== pinned[0]) {

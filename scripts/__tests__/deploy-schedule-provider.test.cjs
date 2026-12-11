@@ -184,6 +184,8 @@ const monitoringConfig = require('../monitoring.config.json');
 const PINNED_ID = monitoringConfig.logMetrics
   .find(item => item.id === 'zvenfit_fitbase_errors_5m')
   .selector.match(/resource_id="([^"]+)"/)[1];
+// A valid-looking cloud ID of a function recreated under the same name.
+const NEW_ID = 'd4enewfunction0000id';
 const SCHEDULE_METRIC_IDS = [
   'zvenfit_fitbase_errors_5m',
   'zvenfit_schedule_runtime_errors_1m',
@@ -213,14 +215,14 @@ test('production deploy compares the existing function ID with the Monium schedu
 
   // Recreated by an admin under the same name with the right IAM: the create branch is skipped,
   // the deploy warns and continues.
-  const recreated = runStubbedDeploy({ functionId: 'new-cloud-id', config: monitoringConfig });
+  const recreated = runStubbedDeploy({ functionId: NEW_ID, config: monitoringConfig });
   assert.equal(recreated.status, 0, recreated.stderr);
   assert.deepEqual(recreated.callLines, PRODUCTION_CALLS);
-  assert.equal(recreated.stdout, mismatchWarning('new-cloud-id') + PRODUCTION_STDOUT);
+  assert.equal(recreated.stdout, mismatchWarning(NEW_ID) + PRODUCTION_STDOUT);
 });
 
 test('production deploy warns about a function created with a new ID', () => {
-  const created = runStubbedDeploy({ exists: false, functionId: 'new-cloud-id', config: monitoringConfig });
+  const created = runStubbedDeploy({ exists: false, functionId: NEW_ID, config: monitoringConfig });
   assert.equal(created.status, 0, created.stderr);
   assert.deepEqual(created.callLines, [
     'config set folder-id folder',
@@ -228,7 +230,7 @@ test('production deploy warns about a function created with a new ID', () => {
     'serverless function create --name=zvenfit-fitbase-schedule',
     ...PRODUCTION_CALLS.slice(2),
   ]);
-  assert.equal(created.stdout, mismatchWarning('new-cloud-id') + PRODUCTION_STDOUT);
+  assert.equal(created.stdout, mismatchWarning(NEW_ID) + PRODUCTION_STDOUT);
 });
 
 test('staging and stand deploys do not compare the function ID', () => {
@@ -257,7 +259,7 @@ test('production deploy stops when a schedule selector pins another or no single
     variants.push([
       `${metricId}: other ID`,
       [metricId],
-      selector => selector.replace(PINNED_ID, 'other-id'),
+      selector => selector.replace(PINNED_ID, NEW_ID),
       /schedule selectors pin different resource_id/,
     ]);
     variants.push([
@@ -291,6 +293,26 @@ test('production deploy stops when a schedule selector pins another or no single
       new RegExp(`${metricId}: monium selector`),
     ]);
   }
+  // The same invalid value in every selector would still agree between them (owner's review of 47b47f3).
+  for (const [name, value] of [
+    ['empty', '""'],
+    ['exact *', '=="*"'],
+    ['exact -', '=="-"'],
+    ['exact empty', '==""'],
+    ['uppercase', `"${PINNED_ID.toUpperCase()}"`],
+    ['short', `"${PINNED_ID.slice(0, 19)}"`],
+  ]) {
+    variants.push([
+      `all selectors: ${name}`,
+      SCHEDULE_METRIC_IDS,
+      selector =>
+        selector.replace(
+          `resource_id="${PINNED_ID}"`,
+          value.startsWith('==') ? `resource_id${value}` : `resource_id=${value}`,
+        ),
+      /must have exactly one condition|not a function ID/,
+    ]);
+  }
   // The same glob in every selector would still agree between them.
   variants.push([
     'all selectors: glob',
@@ -311,10 +333,12 @@ test('production deploy stops when a schedule selector pins another or no single
     assert.doesNotMatch(result.calls, /version create/, name);
   }
 
-  const noId = runStubbedDeploy({ functionId: '', config: monitoringConfig });
-  assert.equal(noId.status, 1);
-  assert.match(noId.stderr, /function JSON has no id/);
-  assert.doesNotMatch(noId.calls, /version create/);
+  for (const functionId of ['', 'not-a-cloud-id']) {
+    const noId = runStubbedDeploy({ functionId, config: monitoringConfig });
+    assert.equal(noId.status, 1, functionId);
+    assert.match(noId.stderr, /function JSON has no cloud id/, functionId);
+    assert.doesNotMatch(noId.calls, /version create/, functionId);
+  }
 
   // Every log metric that pins the schedule function is covered by the deploy check.
   const verifier = require('node:fs').readFileSync(
