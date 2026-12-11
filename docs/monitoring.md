@@ -14,8 +14,8 @@
 > Этот JSON охватывает только саму борду: виджеты, запросы, заголовки и layout.
 > Log metrics, notification channels и alert rules остаются console-managed, потому что
 > dashboard JSON их не содержит. `scripts/monitoring.config.json` фиксирует их точный
-> desired state, а `scripts/test-monitoring-alerts.sh` проверяет application log metrics
-> синтетическими событиями.
+> desired state. `scripts/test-monitoring-alerts.sh` пишет синтетические события
+> application log metrics, но доставку сейчас не подтверждает (см. «Проверка доставки алертов»).
 > Метрики platform runtime проверяются только по реальным техническим логам: намеренно ронять
 > production-функции для теста нельзя.
 
@@ -186,12 +186,139 @@ Lead/schedule автоматически скрывают известные п�
 ### 3. Fitbase errors
 
 - ID: `zvenfit_fitbase_errors_5m`
-- Window: 5 minutes
+- Window: 5 minutes, `count`, без группировки
 - Selector:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production", message=*"fitbase_schedule_error|fitbase_schedule_misconfigured"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="user", message="fitbase_schedule_error|fitbase_schedule_misconfigured"}
 ```
+
+Записи функции лежат в `__serverless-functions__` без меток `meta.application`,
+`meta.environment` и `meta.service` (поля приложения — внутри
+`meta.json_payload`), поэтому функцию задают `project` и облачный ID
+production-функции расписания в `resource_id`. Тот же селектор с каталогом и
+функцией стенда проверен 08.12.2026, по вызову на исход (500 — повторным
+вызовом)
+([502 и 200](https://github.com/zvenfit/zvenfit-frontend/issues/122#issuecomment-7515351075),
+[500](https://github.com/zvenfit/zvenfit-frontend/issues/122#issuecomment-7516413220)):
+502 и 500 дали по одной записи и одной точке `1`, 200 — ни записи, ни точки.
+Запись первого вызова 500 в Monium не нашли, причина не установлена. Ошибку
+без основной записи агрегат не считает: запасная строка
+`fitbase_schedule_log_write_failed` в селектор не входит.
+
+Проверка в production перед правкой live-агрегата, результаты — в
+[#122](https://github.com/zvenfit/zvenfit-frontend/issues/122):
+
+1. Тот же селектор без `source` и `message` за весь срок хранения находит записи
+   production-функции (строки сборки версии или вызов при открытии `/raspisanie`):
+   каталог и ID верны. Записей нет — не править, разобрать ID.
+2. Полный селектор в raw logs за весь срок хранения. Нет записей — записать окно
+   поиска и что срабатывание на production-записи не проверено; на этом проверка
+   закрыта. Есть записи (естественная ошибка) — записать их время и версию функции:
+   они подтверждают селектор.
+3. Для ошибки после правки: одна точка агрегата не позже 3 минут после конца её
+   пятиминутного окна, как на стенде. Точки нет — записать в #122 время записи и
+   сверить карточку агрегата с Git.
+
+После сохранения карточки сверить её целиком, а не только селектор: 11.12.2026 при
+смене источника в селекторе остались `meta.environment="*"` и `meta.service="*"` (у
+записей в `__serverless-functions__` таких меток нет, агрегат не считал бы ничего), а
+сервис итоговой метрики сменился на `__serverless-functions__`. Итоговая метрика —
+`service="logging_aggregates"`, `name="zvenfit_fitbase_errors_5m"`: её читает alert.
+Запрос alert `zvenfit_fitbase_errors` в консоли фильтровал по `meta.application`,
+`meta.environment` и `meta.service` (в Git их нет); без группировки таких рядов нет,
+поэтому запрос alert правится вместе с карточкой — строкой `metricSelector` из
+`monitoring.config.json` ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122)).
+
+В результате в #122 — версия функции (время создания и коммит релиза), окно (МСК), число
+естественных вызовов и число целевых ошибок, у каждого числа — источник. Вызовы и
+ошибки считаются за одно окно и по одной версии: окно лежит внутри срока жизни версии
+и доступно обоим источникам. Был релиз — окно до или после него, не через него. Поиск
+по полному селектору за весь срок хранения (шаг 2) записать отдельной строкой со своим
+окном: с числом вызовов он не сравнивается.
+
+Вызовы — сумма за окно в Monium (`functions_started` по `version_id`, прореживание
+«Сумма» или «Без прореживания», до 7 суток; форму селектора сверить в превью,
+[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)): при прореживании по
+умолчанию точки усредняются и одиночный вызов теряется. Не по START/END/REPORT: у
+части вызовов этих строк нет
+([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)).
+
+Из суммы вычитаются только подтверждённые служебные вызовы; интервал со смоуком
+целиком не отбрасывается — в нём может быть и запрос посетителя. Шаг «Environment
+smoke test» запускает смоук до 6 раз
+([`_deploy-environment.yml`](../.github/workflows/_deploy-environment.yml)); внутри
+запуска запрос без ответа (обрыв соединения или 15 секунд) выполняется до 8 раз
+([`smoke-production.cjs`](../scripts/smoke-production.cjs)), и такой запрос мог
+запустить функцию. API расписания смоук вызывает после страниц, конфигов и lead API и
+до API трафика; страницу `/raspisanie/` он загружает без выполнения скриптов. По логу
+шага в Actions для каждого запуска:
+
+- каждая строка `attempt N/8 for <адрес API расписания> got no response` и итоговая
+  `request failed for <адрес API расписания>` — неизвестный вызов;
+- строка `schedule API returned JSON successfully`, ошибка `schedule API must return …`
+  (ответ с телом от обработчика) или любая строка про API трафика (`traffic API …` или
+  его адрес: до него смоук доходит только после ответа расписания) — один
+  подтверждённый вызов в этом запуске;
+- ошибка страницы, скрипта, конфига (`… config`, `ZVENFIT_…`) или lead API —
+  запроса к API расписания не было;
+- `schedule API returned HTTP <код>` с любым кодом и ошибка без названия шага и
+  адреса — неизвестный вызов: код (например 403 или 429) мог вернуть сам обработчик
+  или платформа до его запуска.
+
+Окно со своими открытиями `/raspisanie` не используется: успешный ответ API кэшируется на
+300 с, а браузер повторяет запрос при сетевой ошибке, поэтому число запусков от них
+неизвестно и нижняя граница естественных вызовов — только 0. Берётся другое окно.
+
+Если ряд `functions_started` недоступен или за окно нет ни одной числовой точки,
+запиши «число естественных вызовов неизвестно» и причину, даже если служебных
+вызовов не было. Так же поступи, если сумма меньше числа подтверждённых служебных
+вызовов или у подтверждённого вызова нет точки
+([пример в #122](https://github.com/zvenfit/zvenfit-frontend/issues/122#issuecomment-7384906415)).
+
+В остальных случаях рассчитай число естественных вызовов за окно.
+
+- Если неизвестных вызовов нет, вычти из суммы подтверждённые служебные вызовы.
+- Если есть неизвестные вызовы, укажи диапазон от «сумма − подтверждённые − неизвестные»,
+  но не ниже 0, до «сумма − подтверждённые» и причину неопределённости. Можно выбрать другое окно.
+
+«Естественных вызовов 0» — только при сумме, равной подтверждённым служебным, без
+неизвестных и когда у каждого подтверждённого вызова есть точка. Это ноль по метрике
+платформы: она уже теряла известные вызовы, поэтому отсутствие вызовов посетителей им
+не доказано.
+
+Ошибки — полный селектор из шага 2 и точки агрегата из шага 3 за то же окно. Вызовы
+были, источник проверен, ошибок нет — так и записать. Вызовов не было, их число
+неизвестно или источник недоступен — записать это и границу проверки (обработка
+ошибок в production не наблюдалась, приёмка — по стенду): иначе «записей нет» не
+отличает здоровый период от периода без трафика.
+
+Если production-функцию `zvenfit-fitbase-schedule` пересоздадут
+(`deploy-fitbase-schedule.sh` создаёт отсутствующую функцию под тем же именем, у
+новой другой облачный ID), сверить ID в консоли (Cloud Functions → функция →
+Обзор) и обновить `resource_id` в селекторах `zvenfit_fitbase_errors_5m`,
+`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`:
+консоль Monium, `monitoring.config.json`, этот документ, ручные селекторы в
+[`monitoring-operations.md`](monitoring-operations.md#готовые-селекторы-raw-logs) и
+ожидания в `scripts/__tests__/monitoring-config.test.cjs` (три места).
+Иначе агрегаты читают старую функцию, а при `noData: OK` алерты остаются в `OK`
+и пропускают ошибки новой. После обновления — шаг 1 выше с новым ID.
+Production-деплой сверяет фактический ID функции с этими тремя селекторами и для
+существующей, и для созданной функции (`scripts/verify-schedule-function-id.cjs`):
+при расхождении — предупреждение `::warning::` в сводке запуска Actions, деплой
+продолжается. Деплой останавливается до создания версии, если у любого из трёх
+селекторов не ровно одно условие на `resource_id` вида `resource_id="<ID>"` или
+`resource_id=="<ID>"` (значение в кавычках, без `*`, `?`, `|`, не `-`; второе условие
+с любым оператором, например `resource_id>0`, тоже
+останавливает: условия объединяются по AND), если значение — не облачный ID функции
+(20 строчных латинских букв и цифр, первая — буква; `""`, `=="*"`, `=="-"` останавливают),
+если селектор не разбирается или если ID в селекторах разные. Два разных допустимых ID
+(функцию пересоздали) — предупреждение, а не остановка. Сверка читает
+только `monitoring.config.json`. Предупреждение — в аннотациях запуска Release (job
+`deploy-schedule-function`); оно повторяется в каждом production-релизе, пока ID в
+конфиге в main не совпадёт с фактическим. Консоль Monium после правки сверить
+drift-check по live-снимку. У созданной деплоем функции нет `allUsers`: после
+предупреждения такой запуск остановит проверка IAM.
 
 ### 4. YDB retries
 
@@ -354,9 +481,11 @@ Direct gauge с тем же смыслом остаётся на графике 
 `session_acquire_*`, `session_create_*`. Значения заявки, параметры и текст SQL
 в эти события не попадают.
 
-Исходные логи читаются из `service="default"`, а созданные агрегаты
-записываются в отдельный `service="logging_aggregates"`. Текущий шард использует
-метку `name` для ID, поэтому итоговый селектор имеет формат:
+Исходные логи читаются из `service="default"` (у
+`zvenfit_retry_worker_log_heartbeat_v2_1m` и `zvenfit_fitbase_errors_5m` — из
+`__serverless-functions__`), а созданные агрегаты записываются в отдельный
+`service="logging_aggregates"`. Текущий шард использует метку `name` для ID,
+поэтому итоговый селектор имеет формат:
 
 ```text
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="<ID метрики>"}
@@ -617,23 +746,31 @@ C: (A / B) * 100
 
 ## Проверка доставки алертов
 
-Скрипт ниже пишет синтетические записи без персональных данных и проверяет raw
-logs и диагностические log metrics. Событие `fitbase_schedule_error` намеренно
-переведёт production Fitbase alert в `Alarm`, поэтому запускай скрипт только при
-явной проверке каналов доставки:
+Доставку каналов проверяй по истории алертов на реальном переходе `Alarm`,
+`Warning` или `OK`: у Telegram и email статус `Success`, сообщение есть в чате
+алертов и в почтовом ящике. Исключения — `zvenfit_monium_metrics_failures`,
+`zvenfit_ydb_retries` и `zvenfit_slow_ydb_operations`: для них проверяется только
+email, а отсутствие Telegram и повторной отправки является ожидаемой конфигурацией.
+Намеренно ронять production-функции, обрывать клиентские запросы или заполнять
+production-базу нельзя.
 
-```bash
-bash scripts/test-monitoring-alerts.sh --confirm
-```
-
-Доставку каналов проверяй по истории алертов: и Telegram, и email должны иметь
-`Success` для переходов `Alarm`, `Warning` и `OK`. Синтетический smoke не покрывает
-`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`: их
-селекторы проверяются по сохранённым platform logs. Намеренно ронять production-
-функции, обрывать клиентские запросы или заполнять production-базу нельзя.
-Исключения — `zvenfit_monium_metrics_failures`, `zvenfit_ydb_retries` и
-`zvenfit_slow_ydb_operations`: для них проверяется только email, а отсутствие Telegram
-и повторной отправки является ожидаемой конфигурацией.
+`bash scripts/test-monitoring-alerts.sh --confirm` пишет через `yc logging write`
+39 синтетических записей без персональных данных — события семи метрик, у которых
+`synthetic` не `false`. Код выхода `0` значит только, что `yc` принял записи:
+скрипт не читает raw logs, точки метрик и историю доставки. Для проверки доставки
+его сейчас не запускают. По Git (`filters` в `monitoring.config.json`) эти семь
+метрик требуют `meta.service="zvenfit-lead-intake"`, а в payload записей поля
+`service` нет. В селекторах разделов 1–8 «Метрики по логам» выше `meta.service`
+нет; какой вариант в консоли, покажет drift-check по live-снимку. Даже совпадение ничего не скажет о
+production: скрипт пишет в группу `default`, а записей приложения в
+`service="default"` за 27.10–26.11.2026 не было, они идут в
+`__serverless-functions__`. Новый маршрут smoke —
+[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124).
+Записи не несут `resource_id` production-функций и не попадают в `zvenfit_fitbase_errors_5m`
+(селектор проверен на стенде,
+[#122](https://github.com/zvenfit/zvenfit-frontend/issues/122)).
+`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`
+проверяются по сохранённым platform logs.
 
 ## Время доставки заявок
 
@@ -791,10 +928,16 @@ npm run check:monitoring-drift -- --snapshot /path/to/monium-live.json
 
 Снимок также можно передать через stdin: `--snapshot -`. Проверка нормализует
 порядок коллекций и сравнивает операционные поля: имена, selectors, thresholds,
-labels, notification channels и структуру dashboard. Для агрегата по записям
-функции в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`)
-в снимке указывай `sourceType: "serverless-functions-log"`, `selector` дословно из
-консоли (порядок меток важен) и `grouping: []`.
+labels, notification channels и структуру dashboard. Для агрегатов по записям
+функций в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`
+и `zvenfit_fitbase_errors_5m`) в снимке указывай
+`sourceType: "serverless-functions-log"`, а `selector` и `grouping` переноси
+дословно из текущей карточки агрегата в консоли (порядок меток важен в селекторе;
+карточка без группировки — `[]`). Группировку не подставляй вручную: если селектор
+уже обновили, а группировка осталась старой, drift-check должен показать
+`grouping`. `filters`, `sourceType` и `synthetic` — поля Git, в карточке их нет. В записи `zvenfit_fitbase_errors_5m` из
+снимка до #146 также удали `filters` и задай `synthetic: false`, иначе drift-check
+покажет оба поля.
 
 - exit code `0` — snapshot совпадает с desired state;
 - exit code `1` — найден drift, отличия перечислены по resource ID и полю;

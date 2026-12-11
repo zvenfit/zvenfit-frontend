@@ -268,11 +268,15 @@ issue) — оставить; ошибочная — вернуть только 
 `resource_id` (облачный ID функции, а не имя из таблицы Taxonomy). Имя события
 приходит в `message`. Селекторы ниже — production-функций.
 
-Метрики по логам и селекторы в [`monitoring.md`](monitoring.md) и
+Метрики по логам в [`monitoring.md`](monitoring.md) и
 [`scripts/monitoring.config.json`](../scripts/monitoring.config.json), кроме
-`zvenfit_retry_worker_log_heartbeat_v2_1m`, пока читают `service="default"` и
-`meta.*`, поэтому их агрегаты пусты. Селекторы ниже
-предназначены для ручного поиска и не меняют desired state агрегатов.
+`zvenfit_retry_worker_log_heartbeat_v2_1m` и `zvenfit_fitbase_errors_5m`, пока
+читают `service="default"`, где записей нет (см. выше), поэтому их агрегаты пусты. Прикладные
+метрики дополнительно фильтруют по `meta.*`, а две метрики расписания
+(`zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_client_cancellations_5m`) —
+по `resource_type`, `resource_id`, `level` и `message`: при разборе пустого ряда
+начинать с источника, а не с отсутствующей метки. Селекторы
+ниже предназначены для ручного поиска и не меняют desired state агрегатов.
 
 Компонент выбирается меткой `resource_id` production-функции, а не подстрокой
 имени в `meta.json_payload`. Подстрока ловит чужие записи: `zvenfit-site-traffic`
@@ -307,8 +311,10 @@ application logs не записываются. 30.11.2026 запрос с по�
 пишет staging-функция. Селектор с `resource_id` и `source="user"` проверен
 01.12.2026 (п. 2 [проверки свежести](#проверка-свежести-retry-worker)). Селектор
 расписания с `resource_id="d4e80noc1hjn2g8u0beq"` проверялся только с
-`source="system"` ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)), на записях
-приложения — нет.
+`source="system"` ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)): записи
+приложения функция пишет только при ошибке. С `source="user"` и `message`
+селектор `zvenfit_fitbase_errors_5m` проверен на функции стенда
+([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122#issuecomment-7516413220)).
 
 Необработанные runtime-ошибки расписания:
 
@@ -562,14 +568,14 @@ driver по каждому таймауту не обоснованы собра
 2. Три деплоя `DEPLOYMENT_ENVIRONMENT=stand FUNCTION_INVOKER_MODE=private` с
    `STAND_FAULT=provider`, `schedule`, `none` дают версии с тегами
    `stand-provider` (HTTP 500), `stand-schedule` (HTTP 502), `stand-none` (HTTP 200).
-3. Временная метрика по логам в проекте staging: `service="__serverless-functions__"`,
-   `resource_id` — облачный ID функции стенда (не имя), `source="user"`,
-   `message="fitbase_schedule_error|fitbase_schedule_misconfigured"`, count,
-   окно 5 мин, как у рабочего `zvenfit_fitbase_errors_5m`, без группировки:
-   полей `meta.*`, по которым группирует рабочий агрегат, у записей в
-   `__serverless-functions__` нет. Этот же селектор (с ID production-функции)
-   идёт во второй PR. Записи стенда несут `environment: "stand"` внутри
-   `meta.json_payload`; селектор по нему не фильтрует.
+3. Временная метрика по логам в проекте staging — селектор рабочего
+   `zvenfit_fitbase_errors_5m` с каталогом staging и облачным ID функции стенда
+   (не имя) в `resource_id`: `service="__serverless-functions__"`, `source="user"`,
+   `message="fitbase_schedule_error|fitbase_schedule_misconfigured"`; count,
+   окно 5 мин, без группировки (меток `meta.application`, `meta.environment`,
+   `meta.service` у записей в `__serverless-functions__` нет). Записи стенда
+   несут `environment: "stand"` внутри `meta.json_payload`; селектор по нему не
+   фильтрует.
 4. Вызовы из терминала авторизованным HTTPS GET по тегу версии, по одному на
    отдельное 5-минутное окно: сначала `stand-provider` и `stand-schedule`, затем
    `stand-none`. Статус, `X-Request-Id` и длительность берутся из того же
