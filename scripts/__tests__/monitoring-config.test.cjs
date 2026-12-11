@@ -321,10 +321,10 @@ test('every log-aggregate chart reads the aggregate service and filters only by 
     const { title } = aggregateCharts[index];
     for (const [name, change] of [
       ['service="default"', query => query.replace(/service\s*=\s*"logging_aggregates"/, 'service="default"')],
-      ['version_id="never"', query => query.replace(/\}/, ', version_id="never"}')],
-      ['resource_id>0', query => query.replace(/\}/, ', resource_id>0}')],
-      ['resource_id="-"', query => query.replace(/\}/, ', resource_id="-"}')],
-      ['repeated name', query => query.replace(/\}/, ', name!="zvenfit_leads_persisted_5m"}')],
+      ['version_id="never"', query => query.replace(/\}/g, ', version_id="never"}')],
+      ['resource_id>0', query => query.replace(/\}/g, ', resource_id>0}')],
+      ['resource_id="-"', query => query.replace(/\}/g, ', resource_id="-"}')],
+      ['repeated name', query => query.replace(/\}/g, ', name!="zvenfit_leads_persisted_5m"}')],
       ['unknown name', query => query.replace(/name\s*=\s*"/, 'name="zvenfit_missing_5m|')],
     ]) {
       assert.notDeepEqual(mutate(index, change), [], `${title}: ${name}`);
