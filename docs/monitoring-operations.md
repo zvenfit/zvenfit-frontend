@@ -128,7 +128,8 @@ Monium может перегенерировать внутренние UUID э�
 
 Метрики по логам и селекторы в [`monitoring.md`](monitoring.md) и
 [`scripts/monitoring.config.json`](../scripts/monitoring.config.json), кроме
-`zvenfit_retry_worker_log_heartbeat_v2_1m`, пока читают `service="default"` и
+`zvenfit_retry_worker_log_heartbeat_v2_1m`, `zvenfit_schedule_runtime_errors_1m`
+и `zvenfit_schedule_client_cancellations_5m`, пока читают `service="default"` и
 `meta.*`, поэтому их агрегаты пусты. Селекторы ниже
 предназначены для ручного поиска и не меняют desired state агрегатов.
 
@@ -174,10 +175,21 @@ application logs не записываются. 30.11.2026 запрос с по�
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message!=*"Code: 499"}
 ```
 
-Клиентские отмены расписания отделены фильтром `message=*"Code: 499"`, найденная
-отмена 25.11.2026 19:07 МСК пришла с `source="system"`. Без `source="system"`
-в выборку попадут ERROR приложения (`fitbase_schedule_error`), которые считает
-отдельная метрика ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)).
+Клиентские отмены расписания:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message=*"Code: 499"}
+```
+
+Это селекторы агрегатов `zvenfit_schedule_runtime_errors_1m` и
+`zvenfit_schedule_client_cancellations_5m`
+([`monitoring.md`](monitoring.md#10-schedule-runtime-errors), разделы 10–11).
+Найденная отмена 25.11.2026 19:07 МСК пришла с `source="system"`. Без
+`source="system"` в выборку попадут ERROR приложения (`fitbase_schedule_error`),
+которые считает отдельная метрика ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)).
+С `message="Code: 499"` строки отмены не найти: `=` сравнивает всё значение,
+`=*` ищет подстроку. Пустая выборка не доказывает, что ошибок не было: системные
+строки приходят не от всех вызовов.
 Synthetic smoke records помечаются `"synthetic":true` и
 `"source":"monitoring-smoke-test"` внутри payload.
 
@@ -186,7 +198,7 @@ Synthetic smoke records помечаются `"synthetic":true` и
 | Функция | Runtime-сигнал | Где видна функция | Paging |
 | --- | --- | --- | --- |
 | `zvenfit-telegram-lead` | managed `functions_errors` | subalert `resource_id=zvenfit-telegram-lead` | `zvenfit_function_runtime_errors` |
-| `zvenfit-fitbase-schedule` | managed `functions_errors`; дополнительно `zvenfit_fitbase_errors_5m` для обработанных ошибок и `zvenfit_schedule_runtime_errors_1m` для необработанных | subalert `resource_id=zvenfit-fitbase-schedule` | общий runtime multialert плюс два schedule application/runtime alerts |
+| `zvenfit-fitbase-schedule` | managed `functions_errors`; дополнительно `zvenfit_fitbase_errors_5m` для обработанных ошибок и `zvenfit_schedule_runtime_errors_1m` для необработанных (пробел в наблюдении, [`monitoring.md`](monitoring.md#10-schedule-runtime-errors)) | subalert `resource_id=zvenfit-fitbase-schedule` | общий runtime multialert плюс два schedule application/runtime alerts |
 | `zvenfit-site-traffic` | managed `functions_errors` | subalert `resource_id=zvenfit-site-traffic` | `zvenfit_function_runtime_errors` |
 
 Runtime errors и throttling всех трёх функций покрывают два multialert-а,
@@ -494,7 +506,9 @@ driver по каждому таймауту не обоснованы собра
    Для `zvenfit_monium_metrics_failures` ожидается только одно email-уведомление:
    Telegram и повторная отправка для него намеренно отключены.
 
-Empty event graph при зелёном alert — нормальное состояние. Порог не ослабляется
+Empty event graph при зелёном alert — нормальное состояние. Зелёный
+`zvenfit_schedule_runtime_errors` не доказывает, что ошибок выполнения расписания
+не было: [пробел в наблюдении](monitoring.md#10-schedule-runtime-errors). Порог не ослабляется
 по одному шумному срабатыванию: сначала проверяются raw logs, series, окно и
 delay, затем desired state, тесты и live drift.
 

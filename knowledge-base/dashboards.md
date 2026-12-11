@@ -1,7 +1,7 @@
 ---
 type: dashboard
 title: ZvenFit production monitoring
-updated: 2026-12-01
+updated: 2026-12-10
 ---
 
 # Production monitoring dashboard
@@ -17,7 +17,10 @@ updated: 2026-12-01
 - The first row contains `INFO за час` and `ERROR за час` links. They decode to
   `service="default"` with `meta.*` filters and currently open an empty result;
   use the [ready raw-log selectors](../docs/monitoring-operations.md#готовые-селекторы-raw-logs).
-- Empty event graphs are normal while the corresponding alert is green.
+- Empty event graphs are normal while the corresponding alert is green. A green
+  `zvenfit_schedule_runtime_errors` does not prove the schedule had no runtime
+  errors: system lines are missing for some calls
+  ([observation gap](../docs/monitoring.md#10-schedule-runtime-errors)).
 - Slow YDB SQL pages only from `query_execute`; session acquire/create spikes
   use a separate diagnostic graph and do not page.
 - Refresh interval: one minute.
