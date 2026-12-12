@@ -129,6 +129,16 @@ if ! yc serverless function get --name="${FUNCTION_NAME}" >/dev/null 2>&1; then
   yc serverless function create --name="${FUNCTION_NAME}"
 fi
 
+if [[ "${DEPLOYMENT_ENVIRONMENT_VALUE}" == "production" ]]; then
+  # Monium selectors pin the cloud ID of the production function (docs/monitoring.md, Fitbase errors):
+  # checked on both paths, a function recreated by an admin under the same name skips the create branch.
+  if ! yc serverless function get --name="${FUNCTION_NAME}" --format=json |
+    node "${ROOT_DIR}/scripts/verify-schedule-function-id.cjs"; then
+    echo "deploy-fitbase-schedule: cannot compare the cloud ID of ${FUNCTION_NAME} with scripts/monitoring.config.json" >&2
+    exit 1
+  fi
+fi
+
 if ! yc serverless function list-access-bindings --name="${FUNCTION_NAME}" --format=json |
   node "${ROOT_DIR}/scripts/verify-function-invoker.cjs" "${FUNCTION_INVOKER_MODE}" "${GATEWAY_SERVICE_ACCOUNT_ID}"; then
   echo "deploy-fitbase-schedule: ${FUNCTION_NAME} has an invalid ${FUNCTION_INVOKER_MODE} functionInvoker policy" >&2
@@ -172,7 +182,7 @@ yc serverless function version create \
   --memory="${MEMORY}" \
   --execution-timeout="${TIMEOUT}" \
   --source-path="${SOURCE_DIR}" \
-  "${VERSION_TAG_ARGS[@]}" \
+  ${VERSION_TAG_ARGS[@]+"${VERSION_TAG_ARGS[@]}"} \
   "${ENV_ARGS[@]}"
 
 INVOKE_URL="$(yc serverless function get --name="${FUNCTION_NAME}" --format=json | node -e "
