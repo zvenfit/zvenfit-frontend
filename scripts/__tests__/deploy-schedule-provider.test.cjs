@@ -62,10 +62,25 @@ test('stand deploys only a private, separately named function with an explicit f
   assert.equal(productionName.status, 1);
   assert.match(productionName.stderr, /stand function name must end with -stand/);
 
-  for (const fault of ['', 'timeout']) {
+  for (const fault of ['', 'crash', 'production', '../index', 'TIMEOUT', ' oom', 'init/../../index']) {
     const result = runDeploy({ DEPLOYMENT_ENVIRONMENT: 'stand', FUNCTION_INVOKER_MODE: 'private', STAND_FAULT: fault });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /STAND_FAULT must be provider, schedule or none/);
+    assert.equal(result.status, 1, fault);
+    assert.match(result.stderr, /STAND_FAULT must be provider, schedule, none, timeout, oom or init/, fault);
+  }
+  // Runtime faults (#123) pass the same private, -stand checks as the application faults and stop at the
+  // first cloud prerequisite.
+  for (const fault of ['timeout', 'oom', 'init']) {
+    const result = runDeploy({ DEPLOYMENT_ENVIRONMENT: 'stand', FUNCTION_INVOKER_MODE: 'private', STAND_FAULT: fault });
+    assert.equal(result.status, 1, fault);
+    assert.match(result.stderr, /install Yandex Cloud CLI|set YC_FOLDER_ID/, fault);
+    assert.doesNotMatch(result.stderr, /stand must|stand uses|STAND_FAULT must|FITBASE_API_TOKEN/, fault);
+    const publicFault = runDeploy({
+      DEPLOYMENT_ENVIRONMENT: 'stand',
+      FUNCTION_INVOKER_MODE: 'public',
+      STAND_FAULT: fault,
+    });
+    assert.equal(publicFault.status, 1, fault);
+    assert.match(publicFault.stderr, /stand must deploy a private function/, fault);
   }
 
   const privateProduction = runDeploy({
@@ -85,6 +100,30 @@ test('stand deploys only a private, separately named function with an explicit f
   assert.doesNotMatch(valid.stderr, /stand must|STAND_FAULT must|FITBASE_API_TOKEN/);
 });
 
+test('stand keeps the production runtime, memory and timeout', () => {
+  for (const name of ['YC_SCHEDULE_RUNTIME', 'YC_SCHEDULE_MEMORY', 'YC_SCHEDULE_TIMEOUT']) {
+    for (const fault of ['none', 'timeout', 'oom']) {
+      const result = runDeploy({
+        DEPLOYMENT_ENVIRONMENT: 'stand',
+        FUNCTION_INVOKER_MODE: 'private',
+        STAND_FAULT: fault,
+        [name]: { YC_SCHEDULE_RUNTIME: 'nodejs22', YC_SCHEDULE_MEMORY: '1024m', YC_SCHEDULE_TIMEOUT: '120s' }[name],
+      });
+      assert.equal(result.status, 1, `${name} ${fault}`);
+      assert.match(result.stderr, /stand uses the production runtime, memory and timeout/, `${name} ${fault}`);
+    }
+  }
+  // Production and staging keep their overrides.
+  const staging = runDeploy({
+    DEPLOYMENT_ENVIRONMENT: 'staging',
+    FUNCTION_INVOKER_MODE: 'gateway',
+    YC_GATEWAY_SERVICE_ACCOUNT_ID: 'gateway-service-account',
+    YC_SCHEDULE_TIMEOUT: '30s',
+  });
+  assert.equal(staging.status, 1);
+  assert.doesNotMatch(staging.stderr, /stand uses/);
+});
+
 test('stand selects a fixed stand entrypoint per fault and never passes runtime flags or secrets', () => {
   const script = require('node:fs').readFileSync(SCRIPT, 'utf8');
 
@@ -99,7 +138,7 @@ test('stand selects a fixed stand entrypoint per fault and never passes runtime 
 });
 
 // Runs the whole deploy against stub yc and npm in a copy of the repo layout: nothing reaches the cloud.
-function runStubbedDeploy({ environment = 'production', exists = true, functionId, config }) {
+function runStubbedDeploy({ environment = 'production', exists = true, functionId, config, standFault = 'none' }) {
   const fs = require('node:fs');
   const os = require('node:os');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-schedule-'));
@@ -160,7 +199,7 @@ process.exit(9);
         PATH: `${bin}:${SAFE_PATH}`,
         DEPLOYMENT_ENVIRONMENT: environment,
         FUNCTION_INVOKER_MODE: { production: 'public', staging: 'gateway', stand: 'private' }[environment],
-        STAND_FAULT: 'none',
+        STAND_FAULT: standFault,
         YC_GATEWAY_SERVICE_ACCOUNT_ID: 'gateway-sa',
         FITBASE_API_TOKEN: 'unused',
         YC_FOLDER_ID: 'folder',
@@ -250,6 +289,31 @@ test('staging and stand deploys do not compare the function ID', () => {
   assert.equal(stand.callLines.filter(line => line.endsWith('--format=json') && line.includes(' get ')).length, 1);
   assert.match(stand.calls, /version create .*--tags=stand-none/);
   assert.doesNotMatch(stand.stdout, /::warning::/);
+});
+
+test('stand deploys each runtime fault with its own entrypoint and tag at production limits', () => {
+  for (const standFault of ['timeout', 'oom', 'init']) {
+    const stand = runStubbedDeploy({
+      environment: 'stand',
+      standFault,
+      functionId: 'stand-id',
+      config: monitoringConfig,
+    });
+    assert.equal(stand.status, 0, stand.stderr);
+    const version = [
+      'serverless function version create --function-name=zvenfit-fitbase-schedule-stand',
+      `--runtime=nodejs22 --entrypoint=entrypoints/stand-${standFault}.handler`,
+      `--memory=128m --execution-timeout=15s --source-path=<tmp> --tags=stand-${standFault}`,
+      `--environment DEPLOYMENT_ENVIRONMENT=stand ${ORIGINS} --environment NODE_ENV=stand`,
+    ].join(' ');
+    assert.deepEqual(stand.callLines, [
+      'config set folder-id folder',
+      'serverless function get --name=zvenfit-fitbase-schedule-stand',
+      'serverless function list-access-bindings --name=zvenfit-fitbase-schedule-stand --format=json',
+      version,
+      'serverless function get --name=zvenfit-fitbase-schedule-stand --format=json',
+    ]);
+  }
 });
 
 test('production deploy stops when a schedule selector pins another or no single function ID', () => {

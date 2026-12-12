@@ -29,9 +29,10 @@ staging и E2E, и только после их успеха production. **Deplo
 | Allowed origins | только `https://staging.zvenfit.ru` | production domains |
 
 Для проверки событий ошибок расписания ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122))
+и сбоев среды выполнения ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123))
 в staging-каталоге временно создаётся приватная функция стенда
 `zvenfit-fitbase-schedule-stand`, см. [`monitoring-operations.md`](monitoring-operations.md#стенд-ошибок-расписания);
-после приёмки она удаляется.
+после обеих проверок она удаляется.
 
 `scripts/validate-deployment-config.cjs` проверяет эту карту до cloud-команд.
 Staging не может получить production resource name или production backend artifact.

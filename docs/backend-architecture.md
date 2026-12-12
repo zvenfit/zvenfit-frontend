@@ -87,9 +87,12 @@ HTTP write-path и транзакции не используют этот ко�
 - `src/composition/production-failure-policy.ts` — production-имена событий ошибок, общие со стендом;
 - `src/adapters/fault/` — fault-injection adapters стенда (#122);
 - `src/composition/stand.ts` — wiring стенда с production-политикой;
+- `src/stand/runtime-faults.ts` — сбои среды выполнения для стенда (#123): тайм-аут,
+  нехватка памяти, исключение при загрузке модуля;
 - `src/composition/staging.ts` — staging wiring и error policy;
 - `src/entrypoints/` — тонкие cloud entrypoints, у стенда по одному на исход
-  (`stand-provider`, `stand-schedule`, `stand-none`).
+  (`stand-provider`, `stand-schedule`, `stand-none`, `stand-timeout`, `stand-oom`,
+  `stand-init`).
 
 Fitbase transport types находятся внутри `src/adapters/fitbase/` и не входят в общий
 application contract.
@@ -103,7 +106,7 @@ application contract.
 
 Для проверки событий ошибок расписания ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122))
 у `fitbase-schedule` есть третий артефакт — **стенд**: `build-stand/`
-(`npm run build:stand`, `tsconfig.stand.json`), три entrypoint. Он использует
+(`npm run build:stand`, `tsconfig.stand.json`), шесть entrypoint. Три из них используют
 production-имена событий (`fitbase_schedule_misconfigured`,
 `fitbase_schedule_error`) вместо Fitbase. Исход фиксирован entrypoint, а не
 runtime-флагом: `entrypoints/stand-provider.js` → HTTP 500 (fault adapter),
@@ -115,6 +118,20 @@ Fitbase adapter и токена, в production и staging нет fault adapter. 
 (ветка 500) и три entrypoint стенда запускаются ещё и с `LOG_LEVEL=informational`,
 при котором Pino не создаётся: модуль загружается, ответ равен ответу с рабочим
 логгером, в stderr только запасная строка для 500 и 502.
+
+Ещё три entrypoint стенда проверяют сбои среды выполнения
+([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)): о них должна
+сообщать платформа системными строками, а не приложение, поэтому они не используют
+handler и логгер. `stand-timeout.js` ждёт 45 с — втрое дольше тайм-аута версии
+(15 с) и меньше 60 с, которые ответа ждёт вызов на стенде; `stand-oom.js` заполняет
+буферы до 512 МБ — больше памяти функции (128 МБ); `stand-init.js` бросает
+исключение при загрузке модуля. Если платформа не остановила вызов, `stand-timeout`
+и `stand-oom` отвечают 500 с `stand_timeout_not_reached` / `stand_oom_not_reached`:
+значит, сбой не проверен. Artifact-тест запускает их отдельными процессами:
+`stand-init` падает при загрузке, `stand-timeout` запрашивает у таймера ровно эту
+задержку и после неё отвечает `stand_timeout_not_reached` (таймер в тесте
+укорочен), `stand-oom` удерживает не меньше 512 МБ буферов (в Linux — и
+резидентной памяти); в production и staging их нет.
 
 `tsconfig.build.json`, `tsconfig.staging.json` и `tsconfig.stand.json` начинают компиляцию с разных
 entrypoints. TypeScript добавляет только транзитивно достижимые модули.
@@ -129,7 +146,9 @@ Deploy scripts принимают только `DEPLOYMENT_ENVIRONMENT=productio
 - stand → `FUNCTION_INVOKER_MODE=private`, заранее созданная функция без
   `functionInvoker`-привязок, имя оканчивается на `-stand` (по умолчанию
   `zvenfit-fitbase-schedule-stand`); `STAND_FAULT` при деплое выбирает
-  entrypoint и тег версии `stand-<STAND_FAULT>`, в функцию не передаётся.
+  entrypoint и тег версии `stand-<STAND_FAULT>`, в функцию не передаётся; среда,
+  память и тайм-аут — как у production (`YC_SCHEDULE_RUNTIME`,
+  `YC_SCHEDULE_MEMORY`, `YC_SCHEDULE_TIMEOUT` для стенда отклоняются).
   Вызывается авторизованным HTTPS GET по тегу версии, см.
   [порядок проверки](monitoring-operations.md#стенд-ошибок-расписания).
 
