@@ -1,5 +1,4 @@
 ---
-import Analytics from '../../components/Analytics.astro';
 import AppDownloadBadges from '../../components/AppDownloadBadges.astro';
 import MapRegion from '../../components/MapRegion.astro';
 import Base from '../../layouts/Base.astro';
@@ -7,7 +6,7 @@ import klubnayaKartaV1 from '../../styles/klubnaya-karta.v1.css?url';
 
 export const sitemap = { updated: '2026-08-25', changefreq: 'weekly', priority: '0.85' };
 ---
-<Base title="Клубные карты ZvenFit — цены на абонементы в Звенигороде" description="Клубные карты ZvenFit в Звенигороде: утренние, дневные и безлимитные абонементы на месяц, 3 месяца и год. Цены и условия." wfPage="6a7e9ae9fce64cb7330fcae0" wfSite="697f30b67cb029a39716bd07" zvenfitPage="club-card" webflowComments="<!-- This site was created in Webflow. https://webflow.com --><!-- Last Published: Fri Aug 14 2026 15:22:07 GMT+0000 (Coordinated Universal Time) -->" gtm="single-space" hasMaps ogImage="https://storage.yandexcloud.net/zvenfit/v2/images/club-card/hero.webp" openGraphSkip={["og:image","twitter:image"]}><link slot="styles" href={klubnayaKartaV1} rel="stylesheet" type="text/css" /><meta slot="head" property="og:image" content="https://storage.yandexcloud.net/zvenfit/v2/images/club-card/hero.webp" /><meta slot="head" property="twitter:image" content="https://storage.yandexcloud.net/zvenfit/v2/images/club-card/hero.webp" />
+<Base title="Клубные карты ZvenFit — цены на абонементы в Звенигороде" description="Клубные карты ZvenFit в Звенигороде: утренние, дневные и безлимитные абонементы на месяц, 3 месяца и год. Цены и условия." wfPage="6a7e9ae9fce64cb7330fcae0" wfSite="697f30b67cb029a39716bd07" zvenfitPage="club-card" webflowComments="<!-- This site was created in Webflow. https://webflow.com --><!-- Last Published: Fri Aug 14 2026 15:22:07 GMT+0000 (Coordinated Universal Time) -->" ogImage="https://storage.yandexcloud.net/zvenfit/v2/images/club-card/hero.webp" openGraphSkip={["og:image","twitter:image"]}><link slot="styles" href={klubnayaKartaV1} rel="stylesheet" type="text/css" /><meta slot="head" property="og:image" content="https://storage.yandexcloud.net/zvenfit/v2/images/club-card/hero.webp" /><meta slot="head" property="twitter:image" content="https://storage.yandexcloud.net/zvenfit/v2/images/club-card/hero.webp" />
   <a class="club-card-skip" href="#main-content">К содержимому</a>
   <div class="grain-overlay"></div>
   <section class="menu2" aria-label="Основная навигация">
@@ -297,7 +296,7 @@ export const sitemap = { updated: '2026-08-25', changefreq: 'weekly', priority: 
   </section>
   </div>
 
-  <Fragment slot="scripts"><Analytics placement="body" gtm="single-space" frameTitle="Google Tag Manager" />
+  <Fragment slot="scripts">
   <script is:inline>
 const clubCardAnchorOffset = 104;
 const clubCardReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');

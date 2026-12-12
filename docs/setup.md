@@ -252,12 +252,9 @@ Staging deploy собирает отдельный entrypoint с динамич�
 данными и не принимает Fitbase/Telegram credentials.
 Smoke принимает только `{ ok: true, items: [] }`.
 
-## Техническая посещаемость
+## Совместимость с прежним браузерным счётчиком
 
-Build добавляет на страницы stateless beacon. Он вызывает отдельную функцию
-`zvenfit-site-traffic`, которая пишет access-like `site_page_view` в Cloud
-Logging. Функция не использует runtime service account, Lockbox, HMAC, YDB или
-Object Storage.
+`zvenfit-site-traffic` остаётся для страниц в старом кэше. Функция отвечает `204` для POST и OPTIONS с допустимым origin и отбрасывает тело запроса без логирования событий.
 
 Перед первым deploy под администраторской учётной записью создай функции и
 точные invoker bindings:
@@ -287,7 +284,7 @@ npm run test:site-traffic
 npm run test:monitoring
 ```
 
-Создание log-based metric и dashboard Monium описано в
+Назначение совместимого маршрута описано в
 [`site-traffic-analytics.md`](site-traffic-analytics.md).
 
 ## Secret rotation

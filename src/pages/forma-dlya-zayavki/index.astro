@@ -1,5 +1,4 @@
 ---
-import Analytics from '../../components/Analytics.astro';
 import Footer from '../../components/Footer.astro';
 import Menu from '../../components/Menu.astro';
 import Base from '../../layouts/Base.astro';
@@ -8,7 +7,7 @@ import leadForm from '../../scripts/lead-form.js?url';
 
 export const sitemap = { updated: '2026-05-13', changefreq: 'monthly', priority: '0.8' };
 ---
-<Base title="Запись в ZvenFit — Звенигород | пробное занятие 1000 ₽" description="Записаться в фитнес-клуб ZvenFit Звенигород: пробная тренировка 1000₽, консультация по абонементам. Онлайн-запись или звоните ☎ +7 (925) 308-23-23" wfPage="69afcc63a8430506c5715438" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->" hasMaps>
+<Base title="Запись в ZvenFit — Звенигород | пробное занятие 1000 ₽" description="Записаться в фитнес-клуб ZvenFit Звенигород: пробная тренировка 1000₽, консультация по абонементам. Онлайн-запись или звоните ☎ +7 (925) 308-23-23" wfPage="69afcc63a8430506c5715438" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->">
   <div class="grain-overlay">
     </div>
   <Menu variant="plain" secondary={{"label":"вернуться назад","href":"#","dataBack":true,"block":1}} />
@@ -29,7 +28,7 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'monthly', priority:
           <div id="telegram-contact" class="telegram-wrapper" hidden><label for="telegram_username" class="telegram-label">Ваш username в Telegram</label><input class="telegram-field w-input" maxlength="256" name="telegram_username" data-name="telegram_username" placeholder="@username" type="text" id="telegram_username" autocomplete="off"></div>
           <div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden"><label for="company_website">Сайт компании</label><input type="text" id="company_website" name="company_website" tabindex="-1" autocomplete="off" aria-hidden="true"></div>
           <p class="smalltxt"><strong class="bold-text-2">Нажимая кнопку «Отправить», вы соглашаетесь с&nbsp;</strong>
-            <a href="/privacy/" target="_blank" class="link-3"><strong class="bold-text-2">Политикой конфиденциальности</strong></a><strong class="bold-text-2"> и даёте согласие на обработку ваших персональных данных</strong>
+            <a href="/privacy/#lead-consent" target="_blank" class="link-3"><strong class="bold-text-2">Политикой конфиденциальности</strong></a><strong class="bold-text-2"> и даёте согласие на обработку данных заявки для связи с вами</strong>
           </p><input type="submit" data-wait="Пожалуйста, подождите..." class="submit-button w-button" value="Отправить">
         </form>
         <div class="success-message w-form-done" role="status" aria-live="polite" tabindex="-1">
@@ -43,7 +42,7 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'monthly', priority:
   </section>
   <div class="divider"></div>
   <Footer location="chekhova" />
-  <Fragment slot="scripts"><Analytics placement="body" gtm="commented" />
+  <Fragment slot="scripts">
   <script is:inline src={imask761} defer></script>
   <script is:inline>
 document.addEventListener("DOMContentLoaded", function(){

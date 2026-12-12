@@ -49,7 +49,7 @@ test('production smoke accepts the release A markup with hashed scripts and plai
       'https://zvenfit.ru/forma-dlya-zayavki/',
       response(
         200,
-        '<script src="/js/lead-config.js"></script><script src="/_astro/lead-form.DzJub9Ws.js" defer></script><script src="/js/traffic-config.js" defer></script><script src="/_astro/traffic-beacon.DgQiCINO.js" defer></script>',
+        '<script src="/js/lead-config.js"></script><script src="/_astro/lead-form.DzJub9Ws.js" defer></script>',
       ),
     ],
     [
@@ -79,14 +79,14 @@ test('production smoke accepts the release A markup with hashed scripts and plai
   assert.ok(requests.includes('https://zvenfit.ru/js/lead-config.js'));
 });
 
-test('production smoke writes only a synthetic traffic event and never creates a lead', async () => {
+test('production smoke verifies the legacy discard response and never creates a lead', async () => {
   const requests = [];
   const routes = new Map([
     [
       'https://zvenfit.ru/forma-dlya-zayavki/',
       response(
         200,
-        '<script src="/js/lead-config.js?v=42"></script><script src="/js/lead-form.js?v=42"></script><script src="/js/traffic-config.js?v=42"></script><script src="/js/traffic-beacon.js?v=42"></script>',
+        '<script src="/js/lead-config.js?v=42"></script><script src="/js/lead-form.js?v=42"></script>',
       ),
     ],
     [
@@ -102,7 +102,7 @@ test('production smoke writes only a synthetic traffic event and never creates a
       response(200, "window.ZVENFIT_SCHEDULE_API = 'https://schedule.example.test/';"),
     ],
     [
-      'https://zvenfit.ru/js/traffic-config.js?v=42',
+      'https://zvenfit.ru/js/traffic-config.js',
       response(200, "window.ZVENFIT_TRAFFIC_API = 'https://traffic.example.test/';"),
     ],
     ['https://lead.example.test/', response(204, '', { 'access-control-allow-origin': 'https://zvenfit.ru' })],
@@ -139,7 +139,7 @@ test('authenticated same-origin staging probes both APIs without creating a lead
       `${origin}/forma-dlya-zayavki/`,
       response(
         200,
-        '<script src="/js/lead-config.js?v=7"></script><script src="/js/lead-form.js?v=7"></script><script src="/js/traffic-config.js?v=7"></script><script src="/js/traffic-beacon.js?v=7"></script>',
+        '<script src="/js/lead-config.js?v=7"></script><script src="/js/lead-form.js?v=7"></script>',
       ),
     ],
     [
@@ -148,7 +148,7 @@ test('authenticated same-origin staging probes both APIs without creating a lead
     ],
     [`${origin}/js/lead-config.js?v=7`, response(200, `window.ZVENFIT_LEAD_API = '${origin}/api/lead';`)],
     [`${origin}/js/schedule-config.js?v=7`, response(200, `window.ZVENFIT_SCHEDULE_API = '${origin}/api/schedule';`)],
-    [`${origin}/js/traffic-config.js?v=7`, response(200, `window.ZVENFIT_TRAFFIC_API = '${origin}/api/traffic';`)],
+    [`${origin}/js/traffic-config.js`, response(200, `window.ZVENFIT_TRAFFIC_API = '${origin}/api/traffic';`)],
     [`${origin}/api/lead`, response(400, '{"ok":false,"error":"invalid_name"}')],
     [`${origin}/api/schedule`, response(200, '{"ok":true,"items":[]}')],
     [`${origin}/api/traffic`, response(204, '')],
@@ -219,7 +219,7 @@ test('smoke rejects a syntactically valid but unusable schedule payload', async 
       'https://zvenfit.ru/forma-dlya-zayavki/',
       response(
         200,
-        '<script src="/js/lead-config.js"></script><script src="/js/lead-form.js"></script><script src="/js/traffic-config.js"></script><script src="/js/traffic-beacon.js"></script>',
+        '<script src="/js/lead-config.js"></script><script src="/js/lead-form.js"></script>',
       ),
     ],
     [
@@ -248,7 +248,7 @@ function productionRoutes() {
       'https://zvenfit.ru/forma-dlya-zayavki/',
       response(
         200,
-        '<script src="/js/lead-config.js"></script><script src="/js/lead-form.js"></script><script src="/js/traffic-config.js"></script><script src="/js/traffic-beacon.js"></script>',
+        '<script src="/js/lead-config.js"></script><script src="/js/lead-form.js"></script>',
       ),
     ],
     [

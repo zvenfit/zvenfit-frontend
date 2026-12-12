@@ -1,12 +1,11 @@
 ---
-import Analytics from '../../../components/Analytics.astro';
 import AppDownloadPromo from '../../../components/AppDownloadPromo.astro';
 import Menu from '../../../components/Menu.astro';
 import Base from '../../../layouts/Base.astro';
 
 export const sitemap = { updated: '2026-07-02', changefreq: 'monthly', priority: '0.8' };
 ---
-<Base title="Скачай приложение ZvenFit — скидка 15% на абонемент" description="Скачай приложение ZvenFit и получи скидку 15% на абонемент в фитнес-клуб. App Store, RuStore, APK для Android. Звенигород." gtm="bare">
+<Base title="Скачай приложение ZvenFit — скидка 15% на абонемент" description="Скачай приложение ZvenFit и получи скидку 15% на абонемент в фитнес-клуб. App Store, RuStore, APK для Android. Звенигород." cookieFooter>
   <div class="grain-overlay"></div>
   <Menu variant="plain" secondary={{"label":"оставить заявку","href":"/forma-dlya-zayavki/","block":4}} />
   <div data-hover="false" data-delay="0" class="dropdown2 w-dropdown">
@@ -57,6 +56,4 @@ export const sitemap = { updated: '2026-07-02', changefreq: 'monthly', priority:
       </ul>
     </div>
   </section>
-  <Fragment slot="scripts">
-  <Analytics placement="body" gtm="bare" />
-</Fragment></Base>
+</Base>

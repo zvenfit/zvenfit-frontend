@@ -117,8 +117,8 @@ anonymous probes прямых URL bucket/Functions.
 2. Получить IAM token через WIF и ephemeral S3 session.
 3. До загрузки проверить bucket flags, website hosting, ACL, policy и anonymous
    GET. При любой публичности deployment останавливается.
-4. Собрать staging без GTM, Метрики/VK analytics, с `noindex, nofollow` и
-   `robots.txt: Disallow /`.
+4. Собрать staging с выбранным профилем аналитики, с `noindex, nofollow` и
+   `robots.txt: Disallow /`. Обычный staging CI использует `fixture`.
 5. Загрузить объекты с default private ACL без права CI менять ACL, затем
    повторно проверить object ACL и anonymous GET.
 6. Создать candidate-версию authorizer, напрямую проверить правильный и
@@ -129,6 +129,28 @@ anonymous probes прямых URL bucket/Functions.
 8. Выполнить smoke. При ошибке вернуть tag authorizer на предыдущую версию.
 
 Lead и schedule integrations также используют tag `staging-live`.
+
+## Проверка профиля `metrika` на защищённом стенде
+
+Заполнить в GitHub Environment `staging` переменные `COOKIE_CONSENT_VERSION`,
+`COOKIE_CONSENT_TTL_DAYS`, `COOKIE_METRIKA_STAGING_ID`, `COOKIE_METRIKA_PRODUCTION_ID`
+и, если согласован набор меток, `COOKIE_ANALYTICS_UTM_ALLOWLIST`. ID production
+используется сборкой только для проверки отличия от тестового счётчика. Запустить
+**Deploy to Staging** с `staging_cookie_analytics_profile=metrika`. Сборка и её
+проверки получат один набор переменных.
+
+Для ручного выпуска `metrika` используется отдельная проверка с подменённым SDK.
+Запустить её в `zvenfit-autotests` с Basic Auth стенда в окружении:
+
+```bash
+ZVENFIT_COOKIE_EXPECTED_STAGING_ID=<тестовый-ID> \
+  ZVENFIT_COOKIE_E2E_PROFILE=staging-metrika npm run test:staging
+```
+
+Эта проверка подтверждает выбор профиля, тестовый ID и запуск после согласия.
+Для приёмки провайдера отдельно провести согласованный сетевой прогон реального
+тестового счётчика. После проверки снова запустить **Deploy to Staging** с `fixture`.
+Production workflow собирает `disabled`.
 
 ## Заявки и внешние side effects
 
@@ -151,12 +173,10 @@ Playwright E2E принадлежит репозиторию
 после успешного staging deploy через reusable workflow, закреплённый полным
 commit SHA. Его отдельный config жёстко разрешает единственный origin
 `https://staging.zvenfit.ru`, использует синтетический User-Agent и проверяет
-Basic Auth, `noindex`, отсутствие production analytics, synthetic schedule и
-browser validation формы. Текущий набор не отправляет валидную заявку и не
-вызывает `/api/lead`; сценарий записи в staging YDB появится только вместе с
-отдельным read-only test probe.
+Basic Auth, `noindex`, управление согласием в `fixture`, synthetic schedule и
+browser validation формы. Успешная отправка заявки в E2E проверяется с перехватом POST.
 
-Production smoke остаётся только GET/OPTIONS и никогда не создаёт лид. E2E не
+Production smoke проверяет доступность статических файлов и API, включая совместимый ответ старого маршрута статистики. Он не создаёт лид. E2E не
 может быть направлен на production: любой другой origin отклоняется при загрузке
 Playwright config в `zvenfit-autotests` до запуска браузера.
 

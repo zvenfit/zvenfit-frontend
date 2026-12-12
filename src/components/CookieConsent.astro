@@ -1,0 +1,26 @@
+---
+import { cookieConsentConfig } from '../lib/site';
+import consentRuntime from '../scripts/cookie-consent.js?url';
+import consentCss from '../styles/cookie-consent.css?url';
+
+interface Props {
+  pagePath: string;
+}
+
+const { pagePath } = Astro.props;
+const { mode, origin, version, durationMs, prompt, allowlist, cookies, attemptBase } = await cookieConsentConfig();
+const path = pagePath === '/404.html' ? '/404/' : pagePath;
+const settings = { mode, origin, version, durationMs, path, allowlist, cookies, attemptBase };
+const phrase = 'cookie и похожие технологии';
+const phraseIndex = prompt?.indexOf(phrase) ?? -1;
+---
+<link rel="stylesheet" href={consentCss}>
+<section class="cookie-consent" data-cookie-consent={JSON.stringify(settings)} aria-label="Настройки cookie" hidden>
+  {mode !== 'disabled' && <p>{phraseIndex < 0 ? <a href="/privacy/#cookies">{prompt}</a> : <Fragment>{prompt?.slice(0, phraseIndex)}<a href="/privacy/#cookies">{phrase}</a>{prompt?.slice(phraseIndex + phrase.length)}</Fragment>}</p>}
+  <p data-cookie-status role="status">{mode === 'disabled' && 'Аналитика на сайте отключена.'}</p>
+  {mode !== 'disabled' && <div class="cookie-consent__actions">
+    <button type="button" data-cookie-allow>Согласен</button>
+    <button type="button" data-cookie-deny>Не согласен</button>
+  </div>}
+</section>
+<script src={consentRuntime} defer is:inline></script>

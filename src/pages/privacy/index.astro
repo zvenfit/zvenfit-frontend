@@ -1,18 +1,28 @@
 ---
-import Analytics from '../../components/Analytics.astro';
 import Footer from '../../components/Footer.astro';
 import Menu from '../../components/Menu.astro';
 import Base from '../../layouts/Base.astro';
+import { cookieConsentConfig } from '../../lib/site';
+
+const cookies = await cookieConsentConfig();
 
 export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: '0.3' };
 ---
-<Base title="Политика конфиденциальности" description="Политика конфиденциальности фитнес-клуба ZvenFit. Правила обработки и защиты персональных данных клиентов" wfPage="69ae5a3e4505cd4431440512" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->" hasMaps>
+<Base title="Политика конфиденциальности" description="Политика конфиденциальности фитнес-клуба ZvenFit. Правила обработки и защиты персональных данных клиентов" wfPage="69ae5a3e4505cd4431440512" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->">
   <div class="grain-overlay">
     </div>
   <Menu variant="plain" secondary={{"label":"вернуться назад","href":"#","dataBack":true,"block":1}} />
+  <section id="cookies" aria-labelledby="cookies-heading">
+    <h2 id="cookies-heading" class="h3-policy">О cookie и аналитике</h2>
+    {cookies.mode === 'disabled' ? <p class="body_txt">Аналитика посещений на сайте отключена.</p> : <p class="body_txt">С вашего разрешения статистика посещений учитывает путь текущей страницы, домен внешнего источника перехода и значения меток источника, канала и кампании из утверждённых перечней. Выбор и версия текста хранятся в браузере {cookies.durationMs / 86_400_000} дн. Данные заявки обрабатываются отдельно.</p>}
+    {cookies.mode !== 'disabled' && <p class="body_txt">Чтобы сбросить выбор, удалите данные этого сайта в настройках браузера и обновите страницу. Аналитика снова включится только после вашего согласия. Сайт и форма заявки доступны при любом выборе.</p>}
+    <p class="body_txt">Чтобы отозвать согласие на обработку данных аналитики или обратиться по ранее собранным данным, напишите оператору по адресу <a href="mailto:zvenfit-reception@yandex.ru" class="link">zvenfit-reception@yandex.ru</a>.</p>
+  </section>
   <div class="divider"></div>
   <section>
     <p class="p1 policy">Политика конфиденциальности</p>
+    <h3 id="lead-consent" class="h3-policy">Данные заявки на сайте</h3>
+    <p class="body_txt">При отправке заявки вы соглашаетесь на обработку имени, номера телефона, выбранного способа связи и имени пользователя Telegram, если оно указано. Оператор использует эти данные, чтобы ответить на заявку. Согласие на статистику посещений запрашивается отдельно.</p>
     <h3 class="h3-policy">Соглашение на обработку персональных данных Сервисом ЗвенФит</h3>
     <p class="body_txt"><strong class="bold-text-2">Присоединяясь к настоящему Соглашению и оставляя свои данные в Сервисе ЗвенФит (далее — Сервис), путем заполнения полей онлайн-заявки (регистрации) на сайте </strong>
       <a href="https://zvenfit.ru/" target="_blank" class="link-2"><span><strong class="bold-text-2">https://zvenfit.ru</strong></span></a><strong class="bold-text-2"> и/или в мобильном приложении, Пользователь:</strong>
@@ -43,7 +53,7 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: 
       <li class="body_txt">хранение в течение установленных нормативными документами сроков хранения отчетности, но не менее трех лет, с момента даты прекращения пользования услуг Сервиса Пользователем;</li>
       <li class="body_txt">уточнение (обновление, изменение);</li>
       <li class="body_txt">использование в целях регистрации Пользователя в Сервисе и предоставления услуг;</li>
-      <li class="body_txt">передача третьим лицам, привлекаемым Сервисом для целей предоставления услуг, технической поддержки, коммуникации с клиентами, обработки платежей и аналитики, с соблюдением мер, обеспечивающих защиту персональных данных от несанкционированного доступа;</li>
+      <li class="body_txt">передача третьим лицам, привлекаемым Сервисом для целей предоставления услуг, технической поддержки, коммуникации с клиентами, обработки платежей, с соблюдением мер, обеспечивающих защиту персональных данных от несанкционированного доступа;</li>
       <li class="body_txt">передача по требованию суда и уполномоченных государственных органов;</li>
       <li class="body_txt">уничтожение.</li>
     </ul>
@@ -60,7 +70,7 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: 
   </section>
   <div class="divider"></div>
   <Footer location="chekhova" />
-  <Fragment slot="scripts"><Analytics placement="body" gtm="commented" />
+  <Fragment slot="scripts">
   <script is:inline>
 document.addEventListener("DOMContentLoaded", function() {
   document.querySelectorAll('[data-back]').forEach(function(btn) {

@@ -1,12 +1,11 @@
 ---
-import Analytics from '../../components/Analytics.astro';
 import Footer from '../../components/Footer.astro';
 import Menu from '../../components/Menu.astro';
 import Base from '../../layouts/Base.astro';
 
 export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: '0.3' };
 ---
-<Base title="Публичная оферта" description="Публичная оферта фитнес-клуба ZvenFit. Условия предоставления услуг, правила посещения и оплаты абонементов в тренажерном зале" wfPage="69ae68a15d10e15990081f0d" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->" hasMaps>
+<Base title="Публичная оферта" description="Публичная оферта фитнес-клуба ZvenFit. Условия предоставления услуг, правила посещения и оплаты абонементов в тренажерном зале" wfPage="69ae68a15d10e15990081f0d" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->">
   <div class="grain-overlay">
     </div>
   <Menu variant="plain" secondary={{"label":"вернуться назад","href":"#","dataBack":true,"block":1}} />
@@ -16,6 +15,7 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: 
     <p class="body_txt"><strong class="bold-text-2">о заключении договора на оказание физкультурно-оздоровительных услуг г. Звенигород, «25» февраля 2026 г.</strong></p>
     <p class="body_txt"><a href="https://storage.yandexcloud.net/zvenfit/v2/documents/zvenfit-public-offer.pdf" class="link-2">Скачать оферту в PDF</a></p>
     <p class="body_txt"><strong class="bold-text-2">Данный документ является официальным предложением (публичной офертой) фитнес-клуба «ЗвенФит» (ИП Бовт Инна Александровна), именуемого в дальнейшем Исполнитель, и содержит все существенные условия договора оказания услуг.В связи с изложенным выше, внимательно прочитайте текст настоящей публичной оферты. Если Вы не согласны с каким-либо пунктом оферты, Исполнитель предлагает Вам отказаться от использования услуг.Оферта, а также вся информация об Услугах Исполнителя: стоимость, виды, порядок и сроки оказания Услуг опубликованы на Сайте Исполнителя, а также в общедоступном для ознакомления с этими документами месте на территории спортивного комплекса.</strong></p>
+    <p class="body_txt">Принятие оферты относится к условиям оказания услуг клуба. Выбор аналитики сайта доступен в настройках cookie.</p>
     <h3 class="h3-policy">1. ОПРЕДЕЛЕНИЯ</h3>
     <ul role="list" class="list">
       <li class="body_txt"><strong>Клиент</strong> — физическое лицо, приобретающее Услуги у Исполнителя.</li>
@@ -94,7 +94,7 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: 
   </section>
   <div class="divider"></div>
   <Footer location="chekhova" />
-  <Fragment slot="scripts"><Analytics placement="body" gtm="commented" />
+  <Fragment slot="scripts">
   <script is:inline>
 document.addEventListener("DOMContentLoaded", function() {
   document.querySelectorAll('[data-back]').forEach(function(btn) {

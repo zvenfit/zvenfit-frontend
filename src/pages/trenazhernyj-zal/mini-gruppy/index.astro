@@ -1,5 +1,4 @@
 ---
-import Analytics from '../../../components/Analytics.astro';
 import Footer from '../../../components/Footer.astro';
 import Menu from '../../../components/Menu.astro';
 import Base from '../../../layouts/Base.astro';
@@ -7,7 +6,7 @@ import accordionHorizontal from '../../../scripts/accordion-horizontal.js?url';
 
 export const sitemap = { updated: '2026-05-26', changefreq: 'weekly', priority: '0.75' };
 ---
-<Base title="Мини-группы в фитнес-зале — ZvenFit, Звенигород" description="Мини-группы 3–6 человек в фитнес-зале ZvenFit Звенигород: тренер следит за каждым, тарифы, запись онлайн" wfPage="69b540f958c9c44d220bcf1a" wfSite="697f30b67cb029a39716bd07" zvenfitPage="mini-groups" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->" hasMaps>
+<Base title="Мини-группы в фитнес-зале — ZvenFit, Звенигород" description="Мини-группы 3–6 человек в фитнес-зале ZvenFit Звенигород: тренер следит за каждым, тарифы, запись онлайн" wfPage="69b540f958c9c44d220bcf1a" wfSite="697f30b67cb029a39716bd07" zvenfitPage="mini-groups" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->">
   <div class="grain-overlay">
   </div>
   <Menu variant="service" secondary={{"label":"тарифы","href":"#prices"}} logoEmbedClass="code-embed-3 w-embed" wNode={{"cta":"w-node-e11a7337-bde2-19aa-1b4b-c032af4154f2-4601c0c5","secondary":"w-node-e11a7337-bde2-19aa-1b4b-c032af4154f5-4601c0c5","reviews":"w-node-_52a1a7f0-d63a-29f2-54ec-da6b47c8c582-4601c0c5","contacts":"w-node-e11a7337-bde2-19aa-1b4b-c032af4154f8-4601c0c5"}} />
@@ -520,7 +519,7 @@ export const sitemap = { updated: '2026-05-26', changefreq: 'weekly', priority: 
   </section>
   <div class="divider"></div>
   <Footer location="chekhova" anchorId="contacts" mobileAnchorId="contact" />
-  <Fragment slot="scripts"><Analytics placement="body" gtm="commented" />
+  <Fragment slot="scripts">
   <script is:inline>
 document.querySelectorAll('.reviews-section').forEach(section => {
   const wrapper = section.querySelector('.reviews-wrapper');
