@@ -216,18 +216,18 @@ test('a read failure after saving an allow reports a check failure for this docu
   assert.equal(next.frames.length, 1);
 });
 
-test('a later explicit allow clears a pending withdrawal and only probes storage at the frame boundary', () => {
+test('a later explicit allow clears a pending withdrawal and probes at each frame boundary', () => {
   const app = mount({ saved: JSON.stringify(valid), savedSession: 'pending-deny', writeBlocked: true });
   assert.equal(app.session, 'pending-deny');
   assert.equal(app.frames.length, 0);
   app.unblockWrites();
   app.accept();
   assert.equal(app.session, undefined);
-  assert.deepEqual(app.writes, ['pending', 'allow']);
+  assert.deepEqual(app.writes, ['pending', 'allow', 'allow']);
   assert.equal(app.frames.length, 1);
   app.frames[0].load();
   app.fromFrame(READY);
-  assert.deepEqual(app.writes, ['pending', 'allow', 'allow', 'allow']);
+  assert.deepEqual(app.writes, ['pending', 'allow', 'allow', 'allow', 'allow']);
 });
 
 test('production_activation_defaults_off: disabled runtime never creates a frame', () => {

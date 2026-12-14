@@ -113,8 +113,10 @@
       }
       const raw = window.localStorage.getItem(key);
       const row = parseDecision(raw);
-      if (row && (initial || raw === allowedRecord)) {
+      if (row) {
         writeAndVerify(raw);
+      }
+      if (row && (initial || raw === allowedRecord)) {
         allowedRecord = raw;
         status.textContent = '';
         region.hidden = true;
@@ -125,6 +127,7 @@
       if (raw !== null && !row) {
         bestEffort(() => window.localStorage.removeItem(key));
       }
+      status.textContent = '';
       region.hidden = dismissed || Boolean(row);
     } catch {
       showCheckFailure();
@@ -287,7 +290,9 @@
     region.hidden = true;
     started = allowedRecord !== null && started;
     allowedRecord = raw;
-    start();
+    if (permitted()) {
+      start();
+    }
   }
   function save(choice) {
     const change = ++decisionChange;
