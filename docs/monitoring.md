@@ -486,8 +486,8 @@ production-функции в `resource_id`, группировки нет, alert
 `functions_errors` только нулевые точки; alert на ошибке не проверен, наличие у
 него подалерта расписания не проверялось; учитывает ли `functions_errors`
 тайм-аут, нехватку памяти, сбой до обработчика и `499`, справочник метрик Cloud
-Functions не говорит. Селектор этого alert в Git отстаёт от консоли
-([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)).
+Functions не говорит. Запрос этого alert в Git совпадает с консолью по меткам и
+значениям ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)).
 
 Подтверждённые сценарии — те, где пройдена вся цепочка «системная строка → точка
 агрегата → запрос alert»:
@@ -678,7 +678,8 @@ Functions, storage alert — две автоматические метрики 
 
 Monium требует `Alarm > Warning`. Для целочисленных счётчиков промежуточное
 значение `0.5` техническое. Для error counters первая точка со значением `1`
-сразу даёт `Alarm`; для slow YDB пороги намеренно разведены:
+по порогу сразу даёт `Alarm` (у `functions_errors` 10.12.2026 — нет, см. наблюдение ниже);
+для slow YDB пороги намеренно разведены:
 единичное превышение остаётся диагностикой;
 `Warning` требует минимум два превышения за 10 минут, а
 `Alarm` требует минимум три превышения за 10 минут. Для
@@ -817,21 +818,51 @@ Fitbase не использует `functions_errors` как основной app
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_fitbase_errors_5m"}
 ```
 
-Селектор автоматической метрики runtime errors охватывает все production-функции:
+Селектор автоматической метрики runtime errors охватывает все production-функции.
+Метрики Cloud Functions лежат в `cluster="default"`, `service="__serverless-functions__"`
+([справочник](https://yandex.cloud/ru/docs/functions/metrics)); в консоли alert уже на
+этой форме, прежняя (`service="serverless-functions"` без `cluster`) обозревателем не
+выполняется ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124), 11.12.2026):
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", service="serverless-functions", name="functions_errors", resource_id="zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", name="functions_errors", resource_id="zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic"}
 ```
 
 Managed `functions_errors` имеет тип `DGAUGE`, поэтому runtime multialert использует
-`max` за окно 5 минут. Одна ошибка по-прежнему немедленно даёт `Alarm`, но повторные
-точки одной platform-серии не складываются в псевдосчётчик invocation. Число
-упавших запусков по системным `ERROR ... RequestID` в raw logs — нижняя оценка:
-системные строки приходят не от всех вызовов (раздел 10 «Метрик по логам»).
+`max` за окно 5 минут, без прореживания. По порогу одна ошибка немедленно даёт
+`Alarm` (10.12.2026 — нет, наблюдение ниже), а повторные точки одной platform-серии не
+складываются в псевдосчётчик invocation. Число упавших запусков по системным
+`ERROR ... RequestID` в raw logs — нижняя оценка: системные строки приходят не от всех
+вызовов (раздел 10 «Метрик по логам»). В консоли у alert ещё три поля, которых нет в
+`monitoring.config.json` и которые drift-check не сравнивает (11.12.2026): «Применение
+политик» — «Строгое», «Отсутствие метрик по селектору» — `OK`, прореживание — без.
+
+Наблюдение 10.12.2026: у `zvenfit-site-traffic` точка `functions_errors` = 1 в 18:15 МСК,
+alert весь час 17:55–18:55 МСК в `OK`; строки `ERROR` функции в этом окне нет, у
+вызова 18:12:44 МСК есть START без END/REPORT. Почему alert не сработал, не
+установлено (одна из версий — точка пришла позже задержки вычисления 30 с). Пока
+причина не найдена, зелёный alert не доказывает, что точек ошибок не было: график
+**Cloud Functions: ошибки** проверяется отдельно, и ошибкой на нём считается любое
+ненулевое значение: прореживание по умолчанию усредняет точки (11.12.2026 на графике
+одновременных вызовов — avg/3m), и точка `1` на длинном окне видна дробью.
+На стенде 14.12.2026 точки `functions_errors` не было и у тайм-аута и сбоя загрузки
+модуля, запуск которых подтверждён строками
+([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)): эти сбои alert может не
+увидеть вовсе.
 
 Несмотря на название метки, live Monitoring API возвращает в `resource_id`
-имена функций, а не их облачные ID `d4e…`. Селектор проверен по фактическим
-сериям `functions_errors` production-функций.
+имена функций, а не их облачные ID `d4e…`; вторая метка ряда — `version_id`.
+Селектор проверен по фактическим сериям `functions_errors` production-функций
+(11.12.2026: девять рядов — по три версии каждой функции; 14.12.2026 за сутки — три
+ряда, по одной версии).
+
+На прежней форме пока alerts `zvenfit_function_throttles` и `zvenfit_retry_trigger_errors`,
+график ошибок retry trigger и график p95
+([#126](https://github.com/zvenfit/zvenfit-frontend/issues/126)). Alert throttles ряды
+находит (подалерты создаются по найденным рядам): 11.12.2026 у него три подалерта,
+`zvenfit-fitbase-schedule` в том числе (09.12 его не было, причина не проверена; точки
+Fitbase есть только в моменты вызовов). Рядов ошибок retry trigger за 11.11–11.12.2026
+нет ни в одной форме; проверка — стендом в шаге 10.
 
 Schedule runtime и client cancellations используют отдельные log aggregates:
 
@@ -1070,7 +1101,9 @@ labels, notification channels и структуру dashboard. Для агрег
 `sourceType: "serverless-functions-log"`. Переноси `selector` и `grouping` дословно
 из текущей карточки в консоли. Порядок меток в селекторе важен. Если в карточке
 нет группировки, укажи `[]`. Если поменяли только селектор, drift-check должен
-показать расхождение в `grouping`.
+показать расхождение в `grouping`. Запрос alert `zvenfit_function_runtime_errors` в консоли
+записан с другим порядком меток и пробелами, чем в Git: drift-check покажет его
+`metricSelector` ([Панели Cloud Functions](monitoring-operations.md#панели-cloud-functions)).
 
 Поля `filters`, `sourceType` и `synthetic` берутся из Git. В старом снимке обнови их
 для тех агрегатов, которые уже переведены на новый источник в Git.
@@ -1117,6 +1150,24 @@ histogram `duration_ms_histogram`, функцию `histogram_percentile(95, ...)
 выведи количество `ydb_retry`, `ydb_slow_operation`, диагностический
 `ydb_slow_session_phase` с разбивкой по `meta.phase` и `C` — процент
 использованного хранилища.
+
+Графики **Cloud Functions: ошибки / ограничения запуска / максимум ожидания в очереди /
+одновременные вызовы / максимум памяти** читают `cluster="default"`,
+`service="__serverless-functions__"` по трём именам функций в `resource_id`
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)); p95 пока на прежней
+форме ([#126](https://github.com/zvenfit/zvenfit-frontend/issues/126)). Ось очереди
+подписана в секундах: справочник указывает для `functions_max_queue_duration`
+миллисекунды, но значения на графике (0.00005–0.0002) совпадают по порядку с
+`Queuing Duration` в REPORT (0.046 мс) только как секунды, 0.00005 = 0,05 мс (11.12.2026;
+единица выведена из этого сравнения). Одновременные вызовы при прореживании по умолчанию
+усредняются: одиночный вызов выглядит как дробь. Максимум памяти не равен памяти одного
+вызова, и его величина зависит от прореживания. За сутки до 14.12.2026 18:00 МСК при
+сумме за шаг (`sum/3m`) у `zvenfit-site-traffic` значения доходили до 470 млн байт,
+при максимуме за шаг — до 231 млн байт; у `zvenfit-telegram-lead` — 1 282 и 322 млн байт.
+Даже максимум за шаг выше памяти функции (128 и 256 МБ), а `Max Memory Used` в REPORT
+у `zvenfit-site-traffic` 11.12.2026 — 109–112 МБ. Как платформа получает это значение,
+не проверено. Значение 526 149 632 байт 11.12.2026 снято без записи прореживания.
+Память одного вызова — `Max Memory Used` в REPORT.
 
 График **Поставка событий: heartbeat retry-worker** читает
 `zvenfit_retry_worker_log_heartbeat_v2_1m`; на отсутствие этих точек настроен

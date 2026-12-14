@@ -1,7 +1,7 @@
 ---
 type: dashboard
 title: ZvenFit production monitoring
-updated: 2026-12-10
+updated: 2026-12-14
 ---
 
 # Production monitoring dashboard
@@ -62,3 +62,15 @@ updated: 2026-12-10
 - All three functions are visible on the shared `functions_errors` graph.
 - Schedule keeps its additional application and runtime log alerts.
 - Runtime errors and throttling identify each function through a `resource_id` subalert.
+- The errors, throttles, queue, inflight and max memory panels read `cluster="default"`,
+  `service="__serverless-functions__"`; the old `service="serverless-functions"` form
+  without a cluster left them empty. The p95 panel stays on the old form until #126.
+  Queue duration is labelled in seconds: the metrics reference says milliseconds, but
+  the panel values match REPORT `Queuing Duration` only as seconds (11.12.2026).
+  Inflight shows fractions on averaged windows. Max memory is not the memory of one call:
+  a sum per step inflates it, and on 14.12.2026 even the max per step exceeded the function
+  memory (231 MB at 128 MB); mechanism not verified. The memory of one call is
+  `Max Memory Used` in REPORT.
+- A green runtime alert does not prove there were no error points: on 10.12.2026
+  a site-traffic `functions_errors` point of 1 left the alert `OK` (cause unknown, #124).
+  Any non-zero value on the errors panel, fractions included, is an error point.

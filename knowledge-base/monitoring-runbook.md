@@ -1,7 +1,7 @@
 ---
 type: runbook
 title: ZvenFit alerts, metrics and logs runbook
-updated: 2026-12-01
+updated: 2026-12-14
 ---
 
 # Alerts, metrics and logs runbook
@@ -16,8 +16,9 @@ is the project entry point and intentionally does not duplicate every selector.
 - Components: `zvenfit-lead-intake`, `zvenfit-fitbase-schedule`, `zvenfit-site-traffic`.
 - Exact function: `resource_id`.
 - Runtime errors and throttling use grouped multialerts decomposed by `resource_id`.
-- Managed `functions_errors` uses `max` over `5m`: one failed invocation still alarms,
-  while repeated `DGAUGE` samples are not presented as an invocation count.
+- Managed `functions_errors` uses `max` over `5m`: repeated `DGAUGE` samples are not
+  presented as an invocation count. By threshold one failed invocation alarms, but on
+  10.12.2026 a point of 1 left the alert `OK` (cause unknown, #124): check the errors panel.
 - Direct gauges require `application`, `environment`, `component`, and `resource_id`.
 - The complete OTLP lifecycle shares one deadline of at most `5s`; timeout closes
   invocation-owned HTTP/HTTPS agents and blocks late connections and retries, and
