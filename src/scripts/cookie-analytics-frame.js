@@ -11,6 +11,7 @@
   let attempt;
   let phase = 'waiting';
   let page;
+  let expiresAt;
 
   function exactFields(value, keys) {
     return (
@@ -72,7 +73,16 @@
     respond(type);
   }
 
-  function initialize() {
+  function consentIsCurrent() {
+    return Date.now() < expiresAt;
+  }
+
+  function loadSdk() {
+    if (!consentIsCurrent()) {
+      complete('error');
+
+      return;
+    }
     if (config.mode === 'fixture') {
       ready();
 
@@ -85,23 +95,17 @@
     const tag = document.createElement('script');
     tag.src = 'https://mc.yandex.ru/metrika/tag.js';
     tag.referrerPolicy = 'no-referrer';
-    tag.addEventListener(
-      'load',
-      () => {
-        try {
-          window.ym(Number(config.counterId), 'init', { defer: true });
-          ready();
-        } catch {
-          complete('error');
-        }
-      },
-      { once: true },
-    );
+    tag.addEventListener('load', () => (consentIsCurrent() ? ready() : complete('error')), { once: true });
     tag.addEventListener('error', () => complete('error'), { once: true });
     document.head.append(tag);
   }
 
   function hit() {
+    if (!consentIsCurrent()) {
+      complete('error');
+
+      return;
+    }
     phase = 'sending';
     if (config.mode === 'fixture') {
       fetch(config.origin + '/js/cookie-analytics-frame.html', {
@@ -122,7 +126,19 @@
       url.searchParams.set(key, value);
     }
     try {
-      window.ym(Number(config.counterId), 'hit', url.href, {
+      const counter = Number(config.counterId);
+      if (!consentIsCurrent()) {
+        complete('error');
+
+        return;
+      }
+      window.ym(counter, 'init', { defer: true });
+      if (!consentIsCurrent()) {
+        complete('error');
+
+        return;
+      }
+      window.ym(counter, 'hit', url.href, {
         referer: page.referrerOrigin ?? '',
         callback: () => complete('sent'),
       });
@@ -138,18 +154,21 @@
     const data = event.data;
     if (
       phase === 'waiting' &&
-      exactFields(data, ['type', 'attempt', 'page']) &&
+      exactFields(data, ['type', 'attempt', 'page', 'expiresAt']) &&
       data.type === protocol + 'start' &&
       Number.isSafeInteger(data.attempt) &&
       data.attempt > config.attemptBase &&
       data.attempt < config.attemptBase + 512 &&
+      Number.isSafeInteger(data.expiresAt) &&
+      data.expiresAt > Date.now() &&
       validPage(data.page) &&
       new TextEncoder().encode(JSON.stringify(data)).length <= 1024
     ) {
       phase = 'loading';
       attempt = data.attempt;
       page = data.page;
-      initialize();
+      expiresAt = data.expiresAt;
+      loadSdk();
     } else if (
       phase === 'ready' &&
       exactFields(data, ['type', 'attempt']) &&

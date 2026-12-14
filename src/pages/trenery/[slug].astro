@@ -51,7 +51,7 @@ document.addEventListener("DOMContentLoaded", function() {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
       if (history.length <= 1) {
-        window.location.pathname = '${legacy?.backFallbackPath ?? '/'}';
+        window.location.assign('${legacy?.backFallbackPath ?? '/'}');
       } else {
         history.back();
       }

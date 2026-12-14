@@ -14,6 +14,7 @@
   let reserved = false;
   let started = false;
   let suspended = false;
+  let dismissed = false;
   let blockedInTab = null;
   let decisionChange = 0;
   function bestEffort(action) {
@@ -28,7 +29,10 @@
     bestEffort(() => window.sessionStorage.removeItem('zvenfit_attribution'));
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
     const host = window.location.hostname;
-    const domains = ['', `; Domain=${host}`].concat(host.endsWith('.zvenfit.ru') ? ['; Domain=zvenfit.ru'] : []);
+    const domains = ['', `; Domain=${host}`];
+    if (host === 'www.zvenfit.ru' || host === 'zvenigorod.zvenfit.ru') {
+      domains.push('; Domain=zvenfit.ru');
+    }
     bestEffort(() => {
       for (const name of config.cookies) {
         for (const domain of domains) {
@@ -45,7 +49,7 @@
         row &&
         Object.keys(row).length === 4 &&
         row.version === config.version &&
-        ['allow', 'deny'].includes(row.choice) &&
+        row.choice === 'allow' &&
         [row.decidedAt, row.expiresAt].every(Number.isSafeInteger) &&
         row.decidedAt > 0 &&
         row.decidedAt <= now &&
@@ -63,7 +67,7 @@
       throw new Error('cookie decision write failed');
     }
   }
-  function withDecisionLock(action, failed = showFailure) {
+  function withDecisionLock(action, failed = showCheckFailure) {
     // Serialize decision writes, storage probes, and in-flight frame commands.
     try {
       window.navigator.locks.request(key, action).catch(failed);
@@ -81,10 +85,11 @@
     blockedInTab = marker;
     bestEffort(() => window.sessionStorage.setItem(key, marker));
   }
-  function showFailure() {
+  function showCheckFailure() {
     revoke();
-    status.textContent = 'Не удалось сохранить настройки cookie. Аналитика в этой вкладке отключена.';
-    region.hidden = false;
+    status.textContent =
+      'Не удалось проверить настройки cookie. Аналитика в этой вкладке отключена. При следующем открытии страницы сайт снова проверит сохранённый выбор.';
+    region.hidden = dismissed;
   }
   function stop() {
     const previous = current;
@@ -108,18 +113,21 @@
       }
       const raw = window.localStorage.getItem(key);
       const row = parseDecision(raw);
-      if (row?.choice === 'allow' && (initial || raw === allowedRecord)) {
+      if (row && (initial || raw === allowedRecord)) {
         writeAndVerify(raw);
         allowedRecord = raw;
+        status.textContent = '';
+        region.hidden = true;
 
         return pageVisible();
       }
       revoke();
-      if (!row || (initial && row.choice === 'deny')) {
-        region.hidden = false;
+      if (raw !== null && !row) {
+        bestEffort(() => window.localStorage.removeItem(key));
       }
+      region.hidden = dismissed || Boolean(row);
     } catch {
-      showFailure();
+      showCheckFailure();
     }
 
     return false;
@@ -186,7 +194,7 @@
           if (current === active && permitted()) {
             active.phase = 'waiting';
 
-            return send(active, 'start', { page: pagePayload() });
+            return send(active, 'start', { page: pagePayload(), expiresAt: JSON.parse(allowedRecord).expiresAt });
           }
         }),
       { once: true },
@@ -233,83 +241,78 @@
       stop();
     }
   });
-  function failedChoice(notify) {
+  function failedAllow() {
     blockTab();
-    showFailure();
-    if (notify) {
-      channel?.postMessage('failed-deny');
-    }
+    revoke();
+    status.textContent = 'Не удалось сохранить согласие на аналитику. Аналитика в этой вкладке отключена.';
+    region.hidden = dismissed;
   }
-  function invalidateAfterFailedDeny(raw) {
-    // A later choice can only write after cleanup releases the lock.
+  function persistDeny() {
     try {
       window.localStorage.removeItem(key);
     } catch {
-      bestEffort(() => window.localStorage.setItem(key, raw));
+      try {
+        // Invalidate any old permission even if storage refuses deletion.
+        window.localStorage.setItem(key, 'null');
+      } catch {
+        channel?.postMessage('failed-deny');
+
+        return;
+      }
     }
+    window.sessionStorage.removeItem(key);
+    blockedInTab = null;
   }
-  function persistChoice(choice) {
+  function persistAllow() {
     const decidedAt = Date.now();
-    const record = { version: config.version, choice, decidedAt, expiresAt: decidedAt + config.durationMs };
+    const record = { version: config.version, choice: 'allow', decidedAt, expiresAt: decidedAt + config.durationMs };
     const raw = JSON.stringify(record);
     // A failed read-back or final write can only leave a non-authorizing candidate.
-    const candidate = choice === 'allow' ? JSON.stringify({ ...record, choice: 'pending' }) : raw;
-    let cleanup = choice === 'deny';
     let restorePending = false;
     try {
-      window.localStorage.setItem(key, candidate);
-      if (window.localStorage.getItem(key) !== candidate) {
-        cleanup = false;
-        throw new Error('cookie decision write failed');
-      }
-      restorePending = choice === 'allow' && window.sessionStorage.getItem(key) === pendingDeny;
+      writeAndVerify(JSON.stringify({ ...record, choice: 'pending' }));
+      restorePending = window.sessionStorage.getItem(key) === pendingDeny;
       window.sessionStorage.removeItem(key);
-      if (choice === 'allow') {
-        window.localStorage.setItem(key, raw);
-      }
+      window.localStorage.setItem(key, raw);
     } catch {
-      if (cleanup) {
-        invalidateAfterFailedDeny(raw);
-      }
       if (restorePending) {
         blockTab(pendingDeny);
       }
-      failedChoice(choice === 'deny');
+      failedAllow();
 
       return;
     }
     blockedInTab = null;
     status.textContent = '';
     region.hidden = true;
-    if (choice === 'allow') {
-      started = allowedRecord !== null && started;
-      allowedRecord = raw;
-      start();
-    }
+    started = allowedRecord !== null && started;
+    allowedRecord = raw;
+    start();
   }
   function save(choice) {
     const change = ++decisionChange;
+    const persist = choice === 'deny' ? persistDeny : persistAllow;
+    const failed = choice === 'deny' ? () => channel?.postMessage('failed-deny') : failedAllow;
     if (choice === 'deny') {
+      dismissed = true;
+      region.hidden = true;
       revoke();
       blockTab(pendingDeny);
       channel?.postMessage('deny');
       cleanLegacyData();
     }
-    const persistLatest = () => {
+    withDecisionLock(() => {
       if (change === decisionChange) {
-        persistChoice(choice);
+        persist();
       }
-    };
-    withDecisionLock(persistLatest, () => failedChoice(choice === 'deny'));
+    }, failed);
   }
   function restoreDecision(initial = false) {
     if (window.sessionStorage.getItem(key) === pendingDeny) {
       blockedInTab = pendingDeny;
       revoke();
-      persistChoice('deny');
-      if (initial) {
-        region.hidden = false;
-      }
+      persistDeny();
+      region.hidden = dismissed;
     } else if (permitted(initial) && initial) {
       start();
     }
@@ -380,6 +383,9 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') {
+      if (current?.phase === 'loading') {
+        started = false;
+      }
       stop();
 
       return;

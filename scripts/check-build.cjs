@@ -197,7 +197,8 @@ function built_routes_have_no_eager_trackers(route, html, frame, errors) {
   }
 }
 
-function checkFrame(dist, pages, mode, errors) {
+function checkFrame(dist, pages, mode, errors, expected = process.env.COOKIE_ANALYTICS_MODE ||
+  (mode === 'staging' || process.env.NODE_ENV === 'development' ? 'fixture' : 'disabled')) {
   const pathname = path.join(dist, FRAME);
   if (!fs.existsSync(pathname)) {
     errors.push(`${FRAME} is missing`);
@@ -226,8 +227,6 @@ function checkFrame(dist, pages, mode, errors) {
       settings.mode === 'metrika' && !/^[1-9][0-9]{0,11}$/.test(settings.counterId)) {
     errors.push(`${FRAME} has an invalid counter profile`);
   }
-  const expected = process.env.COOKIE_ANALYTICS_MODE ||
-    (mode === 'staging' || process.env.NODE_ENV === 'development' ? 'fixture' : 'disabled');
   if (settings.mode !== expected) {
     errors.push(`${FRAME} must use the ${expected} analytics profile`);
   }
@@ -501,6 +500,7 @@ module.exports = {
   analyzeTrainerPage,
   analyzeWebflowPage,
   checkBuild,
+  checkFrame,
   detectMode,
   extractAttribute,
   extractIds,

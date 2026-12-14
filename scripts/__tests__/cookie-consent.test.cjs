@@ -73,7 +73,7 @@ function mount({ saved, savedSession, readBlocked = false, writeBlocked = false,
         assert.equal(key, KEY);
         if (writeBlocked || (failRollback && contents !== undefined)) throw new Error('blocked');
         contents = value;
-        writes.push(JSON.parse(value).choice);
+        writes.push(JSON.parse(value)?.choice);
       },
       removeItem(key) {
         if (key !== KEY) return;
@@ -94,7 +94,7 @@ function mount({ saved, savedSession, readBlocked = false, writeBlocked = false,
   return {
     accept: () => accept.click(), deny: () => deny.click(), banner, status, calls, frames, handlers, writes,
     get searchReads() { return searchReads; },
-    get choice() { return JSON.parse(contents)?.choice; },
+    get choice() { return JSON.parse(contents ?? 'null')?.choice; },
     get session() { return session; },
     blockWrites() { writeBlocked = true; },
     unblockWrites() { writeBlocked = false; },
@@ -119,9 +119,10 @@ test('decision_record_fail_closed', () => {
     assert.equal(app.banner.hidden, false);
     assert.equal(app.frames.length, 0);
     assert.equal(app.searchReads, 0);
+    assert.equal(app.saved, undefined);
     app.deny();
     assert.equal(app.banner.hidden, true);
-    assert.equal(app.choice, 'deny');
+    assert.equal(app.saved, undefined);
   }
   const denied = mount({ saved: JSON.stringify({ ...valid, choice: 'deny' }) });
   assert.equal(denied.banner.hidden, false);
@@ -140,7 +141,7 @@ test('decision_storage_failure_fail_closed', () => {
     const app = mount({ saved: JSON.stringify(valid), ...blocked });
     assert.equal(app.frames.length, 0);
     assert.equal(app.searchReads, 0);
-    assert.match(app.status.textContent, /сохран/i);
+    assert.match(app.status.textContent, /проверить/i);
     app.accept();
     assert.equal(app.frames.length, 0);
   }
@@ -149,7 +150,7 @@ test('decision_storage_failure_fail_closed', () => {
   app.deny();
   assert.equal(app.frames[0].removed, true);
   assert.ok(app.session);
-  assert.match(app.status.textContent, /сохран/i);
+  assert.equal(app.banner.hidden, true);
 });
 
 test('analytics_payload_allowlist and one reserved hit', () => {
@@ -161,7 +162,7 @@ test('analytics_payload_allowlist and one reserved hit', () => {
   app.accept();
   assert.equal(app.frames.length, 1);
   app.frames[0].load();
-  assert.deepEqual(app.calls, [{ target: '*', message: { type: START, attempt: firstAttempt,
+  assert.deepEqual(app.calls, [{ target: '*', message: { type: START, attempt: firstAttempt, expiresAt: now + durationMs,
     page: { path: '/', referrerOrigin: 'https://example.invalid', utm: { utm_medium: 'browser', utm_campaign: 'approved' } },
   } }]);
   app.fromFrame(READY, firstAttempt + 1);
@@ -188,18 +189,31 @@ test('a saved allow that could not be verified cannot activate on navigation', (
   assert.equal(next.banner.hidden, false);
 });
 
-test('recover an explicit pending withdrawal in a new document without converting a generic block to deny', () => {
+test('recover an explicit pending withdrawal by removing permission in a new document', () => {
   const saved = JSON.stringify(valid);
   const generic = mount({ saved, savedSession: 'deny' });
   assert.equal(generic.choice, 'allow');
   assert.equal(generic.frames.length, 0);
-  assert.match(generic.status.textContent, /сохран/i);
+  assert.match(generic.status.textContent, /проверить/i);
 
   const pending = mount({ saved, savedSession: 'pending-deny' });
-  assert.equal(pending.choice, 'deny');
+  assert.equal(pending.saved, undefined);
   assert.equal(pending.session, undefined);
   assert.equal(pending.frames.length, 0);
   assert.equal(pending.banner.hidden, false);
+});
+
+test('a read failure after saving an allow reports a check failure for this document', () => {
+  const app = mount();
+  app.accept();
+  app.blockReadBack();
+  app.frames[0].load();
+  assert.equal(app.frames[0].removed, true);
+  assert.match(app.status.textContent, /Не удалось проверить/);
+  assert.equal(app.choice, 'allow');
+  const next = mount({ saved: app.saved });
+  assert.equal(next.banner.hidden, true);
+  assert.equal(next.frames.length, 1);
 });
 
 test('a later explicit allow clears a pending withdrawal and only probes storage at the frame boundary', () => {
@@ -226,6 +240,7 @@ function mountFrame({ direct = false } = {}) {
   const messages = [];
   const hits = [];
   let receive;
+  let currentTime = now;
   const parent = { postMessage(message, origin) { messages.push([message.type, message.attempt, origin]); } };
   const window = { origin: 'null', parent, top: parent, addEventListener(name, handler) { receive = handler; } };
   if (direct) {
@@ -237,6 +252,7 @@ function mountFrame({ direct = false } = {}) {
     window,
     URL,
     TextEncoder,
+    Date: { now: () => currentTime },
     document: { documentElement: { dataset: { cookieAnalyticsFrame: JSON.stringify({
       origin: ORIGIN, paths: ['/', '/404/'], mode: 'fixture', allowlist, attemptBase,
     }) } } },
@@ -244,13 +260,14 @@ function mountFrame({ direct = false } = {}) {
   });
   return {
     messages, hits,
+    advance(ms) { currentTime += ms; },
     send(data, { origin = ORIGIN, source = parent } = {}) { receive?.({ origin, source, data }); },
   };
 }
 
 test('frame_ignores_unsigned_context_and_bad_messages', async () => {
   const page = { path: '/404/', referrerOrigin: null, utm: { utm_source: 'fixture' } };
-  const start = { type: START, attempt: firstAttempt, page };
+  const start = { type: START, attempt: firstAttempt, page, expiresAt: now + durationMs };
   const hit = { type: HIT, attempt: firstAttempt };
   const direct = mountFrame({ direct: true });
   direct.send(start);
@@ -268,6 +285,7 @@ test('frame_ignores_unsigned_context_and_bad_messages', async () => {
   frame.send({ ...start, attempt: -1 });
   frame.send({ ...start, attempt: 1 });
   frame.send({ ...start, attempt: firstAttempt + 512 });
+  frame.send({ ...start, expiresAt: now });
   assert.deepEqual(frame.messages, []);
   frame.send(start);
   assert.deepEqual(frame.messages, [[READY, firstAttempt, ORIGIN]]);
@@ -280,4 +298,11 @@ test('frame_ignores_unsigned_context_and_bad_messages', async () => {
   assert.deepEqual(frame.hits, [[`${ORIGIN}/js/cookie-analytics-frame.html`, JSON.stringify(page)]]);
   await Promise.resolve();
   assert.deepEqual(frame.messages, [[READY, firstAttempt, ORIGIN], [SENT, firstAttempt, ORIGIN]]);
+
+  const expired = mountFrame();
+  expired.send(start);
+  expired.advance(durationMs);
+  expired.send(hit);
+  assert.deepEqual(expired.hits, []);
+  assert.deepEqual(expired.messages, [[READY, firstAttempt, ORIGIN], ['zvenfit:analytics:error', firstAttempt, ORIGIN]]);
 });

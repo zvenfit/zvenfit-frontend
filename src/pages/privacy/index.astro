@@ -14,8 +14,12 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'yearly', priority: 
   <Menu variant="plain" secondary={{"label":"вернуться назад","href":"#","dataBack":true,"block":1}} />
   <section id="cookies" aria-labelledby="cookies-heading">
     <h2 id="cookies-heading" class="h3-policy">О cookie и аналитике</h2>
-    {cookies.mode === 'disabled' ? <p class="body_txt">Аналитика посещений на сайте отключена.</p> : <p class="body_txt">С вашего разрешения статистика посещений учитывает путь текущей страницы, домен внешнего источника перехода и значения меток источника, канала и кампании из утверждённых перечней. Выбор и версия текста хранятся в браузере {cookies.durationMs / 86_400_000} дн. Данные заявки обрабатываются отдельно.</p>}
-    {cookies.mode !== 'disabled' && <p class="body_txt">Чтобы сбросить выбор, удалите данные этого сайта в настройках браузера и обновите страницу. Аналитика снова включится только после вашего согласия. Сайт и форма заявки доступны при любом выборе.</p>}
+    <div data-cookie-policy>
+      {cookies.mode === 'disabled' ? <p class="body_txt">Аналитика посещений на сайте отключена.</p> : <Fragment>
+        <p class="body_txt">С вашего разрешения статистика посещений учитывает путь текущей страницы, домен внешнего источника перехода и значения меток источника, канала и кампании из утверждённых перечней. Согласие и версия текста сохраняются в браузере на {cookies.durationMs / 86_400_000} дн. При первом посещении после истечения этого срока сайт удаляет запись. Данные заявки обрабатываются отдельно.</p>
+        <p class="body_txt">Чтобы сбросить выбор, удалите данные этого сайта в настройках браузера и обновите страницу. Аналитика снова включится только после вашего согласия. Сайт и форма заявки доступны при любом выборе.</p>
+      </Fragment>}
+    </div>
     <p class="body_txt">Чтобы отозвать согласие на обработку данных аналитики или обратиться по ранее собранным данным, напишите оператору по адресу <a href="mailto:zvenfit-reception@yandex.ru" class="link">zvenfit-reception@yandex.ru</a>.</p>
   </section>
   <div class="divider"></div>
@@ -77,7 +81,7 @@ document.addEventListener("DOMContentLoaded", function() {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
       if (history.length <= 1) {
-        window.location.pathname = '/';
+        window.location.assign('/');
       } else {
         history.back();
       }

@@ -184,7 +184,7 @@ document.addEventListener("DOMContentLoaded", function() {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
       if (history.length <= 1) {
-        window.location.pathname = '/';
+        window.location.assign('/');
       } else {
         history.back();
       }

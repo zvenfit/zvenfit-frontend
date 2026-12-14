@@ -483,17 +483,57 @@ const stagingModeRules = {
   },
 };
 
-// Compares the production and staging builds of the same candidate: only the
-// analytics blocks, the robots meta and the adjacent whitespace may differ.
+function nodesWithAttribute(node, name) {
+  const matches = node.attrs?.some(attr => attr.name === name) ? [node] : [];
+  return matches.concat((node.childNodes ?? []).flatMap(child => nodesWithAttribute(child, name)));
+}
+
+// Keep the same structural comparison around the mode-specific cookie copy
+// and settings. The legacy comparison still handles candidates built before it.
+function normalizeCookieMode(document, expected, comparison) {
+  const panels = nodesWithAttribute(document, 'data-cookie-consent');
+  if (panels.length !== 1 || panels[0].tagName !== 'section') {
+    comparison.errors.push(`${comparison.route}: ${expected} must have one cookie panel`);
+
+    return;
+  }
+  const panel = panels[0];
+  const config = panel.attrs.find(attr => attr.name === 'data-cookie-consent');
+  try {
+    const { mode, origin, version, allowlist, attemptBase, ...shared } = JSON.parse(config.value);
+    if (mode !== expected) throw new Error('unexpected cookie profile');
+    if (expected === 'disabled' && Array.isArray(shared.cookies)) {
+      shared.cookies = shared.cookies.filter(name => name !== '_ym_visorc_107738850');
+    }
+    config.value = JSON.stringify(shared);
+    panel.childNodes = [];
+  } catch (error) {
+    comparison.errors.push(`${comparison.route}: ${expected} cookie config: ${error.message}`);
+  }
+  for (const copy of nodesWithAttribute(document, 'data-cookie-policy')) {
+    if (copy.tagName !== 'div' || copy.parentNode?.attrs?.find(attr => attr.name === 'id')?.value !== 'cookies') {
+      comparison.errors.push(`${comparison.route}: mode-specific copy must be inside the cookie notice`);
+    } else {
+      copy.childNodes = [];
+    }
+  }
+}
+
 function compareModes({ route, productionHtml, stagingHtml, assets }) {
-  const comparison = new Comparison({ route, rules: [], assets, modeRules: stagingModeRules, normalize: false }).compareDocuments(
-    parse(productionHtml),
-    parse(stagingHtml),
-  );
+  const production = parse(productionHtml);
+  const staging = parse(stagingHtml);
+  const comparison = new Comparison({ route, rules: [], assets, modeRules: stagingModeRules, normalize: false });
+  const usesConsent = nodesWithAttribute(production, 'data-cookie-consent').length > 0 ||
+    nodesWithAttribute(staging, 'data-cookie-consent').length > 0;
+  if (usesConsent) {
+    normalizeCookieMode(production, 'disabled', comparison);
+    normalizeCookieMode(staging, 'fixture', comparison);
+  }
+  comparison.compareDocuments(production, staging);
   if (comparison.modeCounts.robotsInserted !== 1) {
     comparison.errors.push(`${route}: staging must carry exactly one robots meta, found ${comparison.modeCounts.robotsInserted}`);
   }
-  if (comparison.modeCounts.analyticsRemoved === 0 && route !== '404.html') {
+  if (!usesConsent && comparison.modeCounts.analyticsRemoved === 0 && route !== '404.html') {
     comparison.errors.push(`${route}: production build carries no analytics nodes to remove on staging`);
   }
   return { errors: comparison.errors, nodes: comparison.nodes, counts: comparison.modeCounts };

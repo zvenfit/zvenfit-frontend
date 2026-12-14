@@ -151,6 +151,11 @@ ZVENFIT_COOKIE_EXPECTED_STAGING_ID=<тестовый-ID> \
 тестового счётчика. После проверки снова запустить **Deploy to Staging** с `fixture`.
 Production workflow собирает `disabled`.
 
+Перед ручным запуском **Cleanup assets** для `staging` верните профиль `fixture`
+через **Deploy to Staging** и дождитесь успешной выкладки. Очистка воспроизводит
+именно эту сборку и сверяет её HTML с бакетом перед удалением ассетов. Пока на
+стенде опубликован `metrika`, проверка различий останавливает очистку.
+
 ## Заявки и внешние side effects
 
 Staging lead flow пишет только в staging YDB. Отдельный staging composition root

@@ -83,6 +83,15 @@ html:has(.w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], input:focus,
   display: none;
 }
 
+#cookies,
+#lead-consent {
+  scroll-margin-top: 6.5rem;
+}
+
+#cookies {
+  margin-top: 6.5rem;
+}
+
 .zvenfit-map--static {
   display: flex;
   flex-wrap: wrap;
@@ -109,13 +118,15 @@ body:has(.w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], input:focus,
   margin-block: 1rem max(1rem, env(safe-area-inset-bottom));
 }
 
-@media (max-width: 767px) {
+@media (max-width: 479px) {
   .privacy-footer-mobile-only {
     display: flex;
     justify-content: center;
     padding: 1rem;
   }
+}
 
+@media (max-width: 767px) {
   .cookie-consent {
     padding-right: max(0.75rem, env(safe-area-inset-right));
     padding-left: max(0.75rem, env(safe-area-inset-left));
