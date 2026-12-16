@@ -1,7 +1,7 @@
 ---
 type: dashboard
 title: ZvenFit production monitoring
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 
 # Production monitoring dashboard
@@ -66,11 +66,16 @@ updated: 2026-12-14
   `service="__serverless-functions__"`; the old `service="serverless-functions"` form
   without a cluster left them empty. The p95 panel stays on the old form until #126.
   Queue duration is labelled in seconds: the metrics reference says milliseconds, but
-  the panel values match REPORT `Queuing Duration` only as seconds (11.12.2026).
+  a raw point matches REPORT `Queuing Duration` of an isolated call of the same version
+  only as seconds (16.12.2026: 0.045 ms in REPORT, point 0.00004458; second pair 0.052 ms
+  and 0.000051949; details in `docs/monitoring.md`).
   Inflight shows fractions on averaged windows. Max memory is not the memory of one call:
   a sum per step inflates it, and on 14.12.2026 even the max per step exceeded the function
-  memory (231 MB at 128 MB); mechanism not verified. The memory of one call is
-  `Max Memory Used` in REPORT.
+  memory (231 MB at 128 MB); mechanism not verified. REPORT does not give the peak of one
+  call either: for Node.js `Max Memory Used` is documented as the reading at the start of
+  request execution.
 - A green runtime alert does not prove there were no error points: on 10.12.2026
-  a site-traffic `functions_errors` point of 1 left the alert `OK` (cause unknown, #124).
+  a site-traffic `functions_errors` point of 1 left the alert `OK` (by the 15.12
+  re-evaluation, an empty series of the previous version under the strict no-data
+  policy, #124).
   Any non-zero value on the errors panel, fractions included, is an error point.

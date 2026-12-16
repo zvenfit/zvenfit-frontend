@@ -46,6 +46,22 @@ test('reports a live alert whose notification channels are omitted', () => {
   );
 });
 
+test('a console-shaped runtime alert differs only by the unverified notification grouping', () => {
+  // The console stores the runtime alert query with spaces and another label order; Git keeps that text verbatim,
+  // and the console response has no field for groupNotifications (docs/monitoring-operations.md, 16.12.2026).
+  const operationsDocs = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
+  const consoleQuery = /Его запрос в консоли [\d.]+:\n\n```text\n(\{[^\n]*\})\n```/.exec(operationsDocs)?.[1];
+  assert.ok(consoleQuery, 'docs/monitoring-operations.md does not record the console query');
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_function_runtime_errors');
+  alert.metricSelector = consoleQuery;
+  delete alert.groupNotifications;
+
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.groupNotifications: expected true, received null',
+  ]);
+});
+
 test('preserves per-alert notification delivery overrides', () => {
   const snapshot = liveSnapshot();
   const alert = snapshot.alerts.find(item => item.id === 'zvenfit_monium_metrics_failures');

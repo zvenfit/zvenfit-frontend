@@ -830,10 +830,12 @@ test('runtime multialert covers every production function and keeps schedule can
     metric => metric.id === 'zvenfit_schedule_client_cancellations_5m',
   );
 
-  assert.match(generalRuntimeAlert.metricSelector, /name="functions_errors"/);
-  assert.match(generalRuntimeAlert.metricSelector, /resource_id="zvenfit-telegram-lead\|/);
-  assert.match(generalRuntimeAlert.metricSelector, /zvenfit-fitbase-schedule/);
-  assert.match(generalRuntimeAlert.metricSelector, /zvenfit-site-traffic/);
+  // The runtime alert keeps the console text verbatim (spaces around "="), so match on the compacted form.
+  const generalRuntimeSelector = generalRuntimeAlert.metricSelector.replace(/ = /g, '=');
+  assert.match(generalRuntimeSelector, /name="functions_errors"/);
+  assert.match(generalRuntimeSelector, /resource_id="zvenfit-telegram-lead\|/);
+  assert.match(generalRuntimeSelector, /zvenfit-fitbase-schedule/);
+  assert.match(generalRuntimeSelector, /zvenfit-site-traffic/);
   assert.equal(generalRuntimeAlert.aggregation, 'max');
   assert.equal(generalRuntimeAlert.scope, 'production-functions');
   assert.deepEqual(generalRuntimeAlert.decomposeBy, ['resource_id']);
@@ -846,8 +848,8 @@ test('runtime multialert covers every production function and keeps schedule can
     generalRuntimeAlert.notificationChannelIds,
     config.notificationPolicy.channelIds,
   );
-  assert.doesNotMatch(generalRuntimeAlert.metricSelector, /cdn-analytics/);
-  assert.doesNotMatch(generalRuntimeAlert.metricSelector, /resource_id="d4e/);
+  assert.doesNotMatch(generalRuntimeSelector, /cdn-analytics/);
+  assert.doesNotMatch(generalRuntimeSelector, /resource_id="d4e/);
 
   assert.match(throttlesAlert.metricSelector, /name="functions_throttles"/);
   for (const resourceId of [
@@ -1471,8 +1473,9 @@ test('Cloud Functions panels and the runtime multialert read the platform metric
     // A hidden query leaves the chart as empty as the old form did.
     assert.deepEqual(panel.targets.map(target => target.hidden), [false], `${title}: hidden query`);
   }
-  // Labelled seconds: the metrics reference says milliseconds, but the panel values (~0.00005) match the REPORT
-  // Queuing Duration (0.046 ms) only as seconds (console 11.12.2026). The unit is inferred from that comparison.
+  // Labelled seconds: the metrics reference says milliseconds, but a raw point (0.00004458) matches the REPORT
+  // Queuing Duration (0.045 ms) of an isolated call of the same version only as seconds (16.12.2026,
+  // docs/monitoring.md).
   assert.equal(
     panels.get('Cloud Functions: максимум ожидания в очереди').visualizationSettings.yaxisSettings.left.title,
     'с',
@@ -1484,12 +1487,14 @@ test('Cloud Functions panels and the runtime multialert read the platform metric
   ]) {
     assert.notEqual(panels.get(title).description, '', `${title} has no reading note`);
   }
+  // Max Memory Used in REPORT is documented for Node.js as the reading at the start of the request, not a peak.
+  assert.doesNotMatch(panels.get('Cloud Functions: максимум памяти').description, /Память одного вызова/);
+  assert.match(panels.get('Cloud Functions: максимум памяти').description, /на начало выполнения запроса/);
 
   const runtimeAlert = config.alerts.find(alert => alert.id === 'zvenfit_function_runtime_errors');
-  assert.equal(runtimeAlert.metricSelector, functionMetricQuery('functions_errors', false));
   assert.equal(config.dashboard.runtimeErrors.metricSelector, functionMetricQuery('functions_errors', false));
-  // The console query recorded in the runbook (14.12.2026) has the same conditions as Git: only the label order and
-  // spaces differ, which the drift-check shows as one metricSelector line. docs/monitoring.md shows the Git query.
+  // Git keeps the alert query verbatim as the console stores it (runbook, 14.12.2026), so the drift-check compares it
+  // equal; its conditions are the reference form's. docs/monitoring.md shows the same text.
   const conditions = selector =>
     parseSelector(selector)
       .map(({ label, operator, value }) => `${label}${operator}${value}`)
@@ -1497,7 +1502,8 @@ test('Cloud Functions panels and the runtime multialert read the platform metric
   const operationsDocs = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
   const consoleQuery = /Его запрос в консоли [\d.]+:\n\n```text\n(\{[^\n]*\})\n```/.exec(operationsDocs)?.[1];
   assert.ok(consoleQuery, 'docs/monitoring-operations.md does not record the console query');
-  assert.deepEqual(conditions(consoleQuery), conditions(runtimeAlert.metricSelector));
+  assert.equal(runtimeAlert.metricSelector, consoleQuery);
+  assert.deepEqual(conditions(runtimeAlert.metricSelector), conditions(functionMetricQuery('functions_errors', false)));
   assert.ok(monitoringDocs.includes(runtimeAlert.metricSelector), 'docs/monitoring.md shows another runtime query');
   // Rule fields compared with the console on 14.12.2026.
   const verified = ['aggregation', 'operator', 'warning', 'alarm', 'window', 'delay', 'noData', 'level'];

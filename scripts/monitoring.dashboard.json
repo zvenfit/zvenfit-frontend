@@ -1045,7 +1045,7 @@
           "tableSettings": null
         },
         "nameHidingSettings": null,
-        "description": "Секунды по сравнению с REPORT (Queuing Duration 0.046 мс ≈ 0.00005 на графике); справочник указывает мс.",
+        "description": "Секунды: точка 0.00004458 ≈ Queuing Duration 0.045 мс в REPORT изолированного вызова той же версии (16.12.2026); справочник указывает мс.",
         "title": "Cloud Functions: максимум ожидания в очереди",
         "displayLegend": true,
         "freeze": "FREEZE_DURATION_UNSPECIFIED",
@@ -1241,7 +1241,7 @@
           "tableSettings": null
         },
         "nameHidingSettings": null,
-        "description": "Байт. Не память одного вызова: значение бывает больше памяти функции даже при максимуме за шаг, а сумма за шаг его ещё увеличивает. Память одного вызова — Max Memory Used в REPORT.",
+        "description": "Байт. Не память одного вызова: значение бывает больше памяти функции даже при максимуме за шаг, а сумма за шаг его ещё увеличивает. Max Memory Used в REPORT (Node.js) — показание на начало выполнения запроса, а не пик за вызов.",
         "title": "Cloud Functions: максимум памяти",
         "displayLegend": true,
         "freeze": "FREEZE_DURATION_UNSPECIFIED",
