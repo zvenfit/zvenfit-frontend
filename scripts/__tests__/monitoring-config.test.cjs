@@ -1485,7 +1485,7 @@ test('Cloud Functions panels and the runtime multialert read the platform metric
     'Cloud Functions: одновременные вызовы',
     'Cloud Functions: максимум памяти',
   ]) {
-    assert.notEqual(panels.get(title).description, '', `${title} has no reading note`);
+    assert.match(panels.get(title).description, /\S/, `${title} has no reading note`);
   }
   // Max Memory Used in REPORT is documented for Node.js as the reading at the start of the request, not a peak.
   assert.doesNotMatch(panels.get('Cloud Functions: максимум памяти').description, /Память одного вызова/);
