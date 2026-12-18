@@ -683,7 +683,7 @@ Functions, storage alert — две автоматические метрики 
 | `zvenfit_lead_storage_errors`         | log aggregate `zvenfit_lead_storage_errors_1m` | `max`  |   `> 0` | `> 0.5` |     5m |    3m | OK      |
 | `zvenfit_permanent_telegram_failures` | log aggregate `zvenfit_telegram_delivery_failed_1m` | `max` | `> 0` | `> 0.5` | 5m | 3m | OK |
 | `zvenfit_fitbase_errors`              | log aggregate `zvenfit_fitbase_errors_5m`    | `max`    |   `> 0` | `> 0.5` |    10m |    3m | OK      |
-| `zvenfit_function_runtime_errors`     | `functions_errors` for three production functions | `max` | `> 0` | `> 0.5` | 5m | 30s | OK |
+| `zvenfit_function_runtime_errors`     | `functions_errors` for three production functions; relaxed policy | `max` | `> 0` | `> 0.5` | 5m | 30s | OK |
 | `zvenfit_function_throttles`          | `functions_throttles` for three production functions | `sum` | `> 0` | `> 0.5` | 5m | 30s | OK |
 | `zvenfit_schedule_runtime_errors`     | log aggregate `zvenfit_schedule_runtime_errors_1m` | `max` |   `> 0` | `> 0.5` |     5m |    3m | OK      |
 | `zvenfit_schedule_cancellations`      | log aggregate `zvenfit_schedule_client_cancellations_5m` | `sum` | `> 0` | `> 9.5` |    10m |    3m | OK      |
@@ -854,14 +854,25 @@ Fitbase не использует `functions_errors` как основной app
 
 Managed `functions_errors` имеет тип `DGAUGE`, поэтому runtime multialert использует
 `max` за окно 5 минут, без прореживания. По порогу одна ошибка даёт `Alarm`
-(10.12.2026 — нет, наблюдение ниже) при вычислении, если точка попала в окно,
-подалерт функции уже есть и в наборе нет её ряда без точек; [Monium](https://yandex.cloud/ru/docs/monium/concepts/alerting/alert)
+(10.12.2026 — нет, наблюдение ниже) при вычислении, если точка попала в окно и
+подалерт функции уже есть; [Monium](https://yandex.cloud/ru/docs/monium/concepts/alerting/alert)
 вычисляет статус раз в минуту. Повторные точки одной platform-серии не
 складываются в псевдосчётчик invocation. Число упавших запусков по системным
 `ERROR ... RequestID` в raw logs — нижняя оценка: системные строки приходят не от всех
-вызовов (раздел 10 «Метрик по логам»). В консоли у alert ещё три поля, которых нет в
-`monitoring.config.json` и которые drift-check не сравнивает (11.12.2026): «Применение
-политик» — «Строгое», «Отсутствие метрик по селектору» — `OK`, прореживание — без.
+вызовов (раздел 10 «Метрик по логам»). «Применение политик» — «Упрощенное»
+(`relaxedPolicy: true`, drift-check сравнивает; [#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)); в консоли
+переключается после слияния, [порядок и откат](monitoring-operations.md#упрощённая-политика-alert-ошибок-выполнения). При строгом применении
+ряд функции без точек в окне — например, ряд прежней версии — даёт `OK` всему
+вычислению подалерта, и ошибка проходит без `Alarm`. На стенде 17.12.2026 строгая копия
+alert так пропускала ошибки, упрощённая дала `Alarm` → `OK` во всех шести окнах с
+положительной точкой ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7809708256),
+[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7813490867)). Упрощённая политика
+не гарантирует `Alarm` на каждую точку: 18.12.2026 на стенде у вызова 11:55 МСК точка
+`functions_errors` = 1 была, подалерт существовал, alert остался `OK`, сообщения не было;
+пересчёт — `Alarm`; причина не установлена
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7839345826)).
+Ещё два поля консоли в `monitoring.config.json` нет, drift-check их не сравнивает
+(11.12.2026): «Отсутствие метрик по селектору» — `OK`, прореживание — без.
 Обратный случай — `groupNotifications`: в Git `true`, а в ответе консоли такого поля нет,
 группировка не подтверждена ([инструкция](monitoring-operations.md#панели-cloud-functions)).
 
@@ -869,8 +880,8 @@ Managed `functions_errors` имеет тип `DGAUGE`, поэтому runtime mu
 alert весь час 17:55–18:55 МСК в `OK`; строки `ERROR` функции в этом окне нет, у
 вызова 18:12:44 МСК есть START без END/REPORT. Пересчёт вычисления (15.12.2026)
 даёт `OK` с «No points in metric» по ряду прежней версии: после выкладки около 17:16 МСК
-ряд старой версии без точек остался в наборе, а при строгом применении политик ряд без
-точек ставит `OK` всему вычислению
+ряд старой версии без точек остался в наборе, а при строгом применении политик (тогда
+действовало оно) ряд без точек ставит `OK` всему вычислению
 ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7735585860)).
 Пересчёт задним числом не всегда повторяет исход в реальном времени, поэтому это
 объяснение по пересчёту. Тот же механизм на стенде 16.12.2026 воспроизведён на рядах
@@ -1145,6 +1156,10 @@ labels, notification channels и структуру dashboard. Для агрег
 записан дословно из консоли, строки `metricSelector` у него нет. Поля для
 `groupNotifications` в ответе консоли нет, поэтому drift-check покажет строку
 `groupNotifications` ([Панели Cloud Functions](monitoring-operations.md#панели-cloud-functions)).
+Поле `relaxedPolicy` в снимке перенеси из поля `relaxedPolicyMode` ответа консоли
+(«Применение политик»: «Упрощенное» — `true`, «Строгое» — `false`); drift-check читает и
+`relaxedPolicyMode`, если его оставить как есть. Если поля нет, считается строгое
+применение (`false`). В Git `true` только у `zvenfit_function_runtime_errors`.
 
 Поля `filters`, `sourceType` и `synthetic` берутся из Git. В старом снимке обнови их
 для тех агрегатов, которые уже переведены на новый источник в Git.

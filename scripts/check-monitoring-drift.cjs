@@ -34,6 +34,7 @@ const ALERT_FIELDS = [
   'window',
   'delay',
   'noData',
+  'relaxedPolicy',
   'level',
   'labels',
   'decomposeBy',
@@ -89,6 +90,9 @@ function normalizeMonitoringState(state, options = {}) {
   const defaultRepeatMinutes = state.notificationPolicy?.repeatMinutes;
   const alerts = state.alerts?.map(alert => ({
     ...alert,
+    // The console response names the field relaxedPolicyMode; absent means
+    // the console default: strict policy application.
+    relaxedPolicy: alert.relaxedPolicy ?? alert.relaxedPolicyMode ?? false,
     notificationChannelIds:
       inheritNotificationPolicy && alert.notificationChannelIds === undefined
         ? defaultChannelIds
