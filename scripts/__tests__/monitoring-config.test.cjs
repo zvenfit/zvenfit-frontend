@@ -1441,6 +1441,42 @@ test('traffic runtime errors page through the shared multialert and legacy state
   assert.match(monitoringDocs, /zvenfit-site-traffic.*zvenfit_function_runtime_errors/is);
 });
 
+test('only the shared runtime-error alert uses relaxed policy application, with its rule otherwise unchanged', () => {
+  // #124 (18.12.2026): relaxed policy application for zvenfit_function_runtime_errors; query, decomposition,
+  // max over 5 minutes, 30 s delay, thresholds and notifications stay as they were.
+  const runtimeAlert = config.alerts.find(alert => alert.id === 'zvenfit_function_runtime_errors');
+  assert.equal(runtimeAlert.relaxedPolicy, true);
+  assert.deepEqual(
+    config.alerts.filter(alert => Object.prototype.hasOwnProperty.call(alert, 'relaxedPolicy')).map(alert => alert.id),
+    ['zvenfit_function_runtime_errors'],
+  );
+  assert.equal(
+    runtimeAlert.metricSelector,
+    '{project = "folder__b1ge1e4iopttj79hfdfm", service = "__serverless-functions__", cluster = "default", ' +
+      'name = "functions_errors", resource_id = "zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic"}',
+  );
+  const { aggregation, operator, warning, alarm, window, delay, noData, level, decomposeBy, groupNotifications } =
+    runtimeAlert;
+  assert.deepEqual(
+    { aggregation, operator, warning, alarm, window, delay, noData, level, decomposeBy, groupNotifications },
+    {
+      aggregation: 'max',
+      operator: '>',
+      warning: 0,
+      alarm: 0.5,
+      window: '5m',
+      delay: '30s',
+      noData: 'OK',
+      level: 'CRITICAL',
+      decomposeBy: ['resource_id'],
+      groupNotifications: true,
+    },
+  );
+  assert.deepEqual(runtimeAlert.notificationChannelIds, ['zvenfit_telegram_alerts', 'zvenfit_email_alerts']);
+  assert.equal(runtimeAlert.notificationStatuses, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(runtimeAlert, 'repeatMinutes'), false);
+});
+
 // Cloud Functions metrics live in cluster="default", service="__serverless-functions__"
 // (https://yandex.cloud/ru/docs/functions/metrics). The explorer does not run the old form without a cluster
 // (service="serverless-functions"), and the panels on it were empty (#124, console 09.12 and 11.12.2026).

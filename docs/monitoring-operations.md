@@ -398,6 +398,38 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
   Обновить описания графиков в `docs/monitoring.md` и `knowledge-base/dashboards.md`,
   а также тесты графиков и `dashboard.runtimeErrors.metricSelector`. Проверки алерта сохранить.
 
+### Упрощённая политика alert ошибок выполнения
+
+Решение [#124](https://github.com/zvenfit/zvenfit-frontend/issues/124): у `zvenfit_function_runtime_errors` «Применение политик» —
+«Упрощенное». Остальные поля правила не меняются. Делается в консоли после слияния PR
+с `relaxedPolicy: true`. Очередь [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120)
+не нужна: панель не меняется.
+
+1. До правки открыть alert и записать в #124 текущие значения всех полей из п. 3 и
+   «Применение политик» (ожидается «Строгое»). Если там уже «Упрощенное» — ничего не
+   менять, написать в #124.
+2. **Редактировать** → «Применение политик» → «Упрощенное» → **Сохранить**. Другие поля не
+   трогать.
+3. Перезагрузить страницу alert и сверить с конфигом: запрос как в
+   [Панели Cloud Functions](#панели-cloud-functions), `max`, Warning `> 0`, Alarm `> 0.5`, окно
+   5 мин, задержка 30 с, «Отсутствие метрик по селектору» — `OK`, «Отсутствие точек в окне
+   вычисления» — `OK`, без прореживания, `CRITICAL`, метки, разложение по `resource_id`,
+   каналы Telegram и Email, статусы, повтор 30 мин — и с записью п. 1. Любое отличие, кроме
+   «Применение политик», — вернуть это поле по записи п. 1, затем откат по п. 4 и запись в
+   #124. Drift-check после правки покажет у этого alert только строку
+   `alerts.zvenfit_function_runtime_errors.groupNotifications` (см.
+   [Панели Cloud Functions](#панели-cloud-functions)); до правки — ещё
+   `alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false`.
+4. **Откат:** то же поле → «Строгое» → **Сохранить**, затем отдельный PR, который убирает
+   `relaxedPolicy` у этого alert в `scripts/monitoring.config.json`, тесты и документацию
+   (этот раздел, [`monitoring.md`](monitoring.md#alerts) и снимок drift-check). До слияния
+   такого PR drift-check покажет строку
+   `alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false`.
+
+Упрощённая политика не гарантирует `Alarm` на каждую ошибку (18.12.2026 на стенде одна
+точка прошла без `Alarm`, [`monitoring.md`](monitoring.md#alerts)), поэтому график
+**Cloud Functions: ошибки** по-прежнему проверяется отдельно.
+
 ## Готовые селекторы raw logs
 
 Логи функций приходят в Monium в `service="__serverless-functions__"`: записи
@@ -500,8 +532,10 @@ Runtime-error multialert агрегирует managed `functions_errors` чер�
 ошибка даёт `Alarm` при вычислении, если точка попала в окно, но 10.12.2026 точка `1`
 оставила alert в `OK`. По пересчёту 15.12.2026 — из-за ряда прежней версии без точек: при
 строгом применении политик он даёт `OK` всему вычислению
-([`monitoring.md`](monitoring.md#alerts)). Число упавших invocation можно оценить по
-системным Request ID в raw logs, но 01.12.2026 поиск системных `REPORT` нашёл их не для
+([`monitoring.md`](monitoring.md#alerts)). Поэтому alert переводится на упрощённое
+применение политик
+([Упрощённая политика alert ошибок выполнения](#упрощённая-политика-alert-ошибок-выполнения)).
+Число упавших invocation можно оценить по системным Request ID в raw logs, но 01.12.2026 поиск системных `REPORT` нашёл их не для
 всех вызовов, поэтому оценка неполная.
 Основной latency-график строит p95 из managed `duration_ms_histogram`; max duration
 на production-борде заменён, чтобы единичный выброс не искажал основной сигнал. Log-derived

@@ -389,6 +389,7 @@
       "window": "5m",
       "delay": "30s",
       "noData": "OK",
+      "relaxedPolicy": true,
       "level": "CRITICAL",
       "labels": {
         "application": "zvenfit-frontend",

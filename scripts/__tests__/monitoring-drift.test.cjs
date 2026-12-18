@@ -62,6 +62,42 @@ test('a console-shaped runtime alert differs only by the unverified notification
   ]);
 });
 
+test('the runtime alert compares relaxed policy application; other alerts default to strict', () => {
+  // #124, 18.12.2026: the shared functions_errors multialert switches to relaxed policy application, because under the
+  // strict one a series without points (e.g. a previous function version) turns the whole evaluation OK.
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_function_runtime_errors');
+  delete alert.relaxedPolicy;
+
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false',
+  ]);
+
+  alert.relaxedPolicy = true;
+  const other = snapshot.alerts.find(item => item.id === 'zvenfit_function_throttles');
+  other.relaxedPolicy = false;
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  other.relaxedPolicy = true;
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_throttles.relaxedPolicy: expected false, received true',
+  ]);
+
+  // A snapshot may keep the console's own field name.
+  delete alert.relaxedPolicy;
+  delete other.relaxedPolicy;
+  alert.relaxedPolicyMode = true;
+  other.relaxedPolicyMode = false;
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  alert.relaxedPolicyMode = false;
+  other.relaxedPolicyMode = true;
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false',
+    'alerts.zvenfit_function_throttles.relaxedPolicy: expected false, received true',
+  ]);
+});
+
 test('preserves per-alert notification delivery overrides', () => {
   const snapshot = liveSnapshot();
   const alert = snapshot.alerts.find(item => item.id === 'zvenfit_monium_metrics_failures');
