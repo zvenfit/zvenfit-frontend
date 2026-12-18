@@ -28,7 +28,7 @@ const ROOT = path.resolve(__dirname, '../..');
 test('normalizes the desired monitoring resources into a stable read-only contract', () => {
   const normalized = normalizeMonitoringState(config);
 
-  assert.equal(normalized.logMetrics.length, 16);
+  assert.equal(normalized.logMetrics.length, 17);
   assert.equal(normalized.alerts.length, 18);
   assert.equal(normalized.notificationChannels.length, 2);
   assert.equal(normalized.dashboard.runtimeErrors.title, 'Cloud Functions: ошибки');
@@ -122,6 +122,25 @@ test('a snapshot with conflicting relaxedPolicy and relaxedPolicyMode is rejecte
   alert.relaxedPolicyMode = false;
   assert.deepEqual(diffMonitoringState(config, snapshot), [
     'alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false',
+  ]);
+});
+
+test('the schedule runtime alert compares both aggregate IDs of its two series', () => {
+  // #124, B2: the alert reads zvenfit_schedule_runtime_errors_1m and zvenfit_schedule_error_fields_1m without a sum.
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_schedule_runtime_errors');
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  // The order of the IDs does not matter.
+  alert.metricIds = [...alert.metricIds].reverse();
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  // A snapshot taken before the console change: one aggregate.
+  delete alert.metricIds;
+  alert.metricId = 'zvenfit_schedule_runtime_errors_1m';
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_schedule_runtime_errors.metricId: expected null, received "zvenfit_schedule_runtime_errors_1m"',
+    'alerts.zvenfit_schedule_runtime_errors.metricIds: expected ["zvenfit_schedule_error_fields_1m","zvenfit_schedule_runtime_errors_1m"], received null',
   ]);
 });
 
