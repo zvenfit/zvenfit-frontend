@@ -94,8 +94,9 @@ edge.request_time_seconds{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
 
 Access-like event сохраняет IP, полный User-Agent, полный URL с query,
 referrer, `page_view_id` и признак `webdriver`. Это осознанный диагностический
-лог с общей retention Cloud Logging 14 дней. Сырые поля нельзя добавлять в labels
-метрики: grouping ограничен `traffic_class` и фиксированной taxonomy
+лог: в логах Monium он хранится 31 день (14 дней — retention Cloud Logging).
+Сырые поля нельзя добавлять в labels метрики: grouping ограничен `traffic_class`
+и фиксированной taxonomy
 `application` / `service` / `resource_id` — четыре штатных production-ряда.
 `host` и нормализованный `page` остаются полями лога: произвольные хосты и 404
 пути сделали бы их небезопасными высококардинальными labels.
