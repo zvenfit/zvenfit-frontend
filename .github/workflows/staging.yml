@@ -48,9 +48,9 @@ jobs:
     if: inputs.staging_cookie_analytics_profile != 'metrika'
     permissions:
       contents: read
-    uses: zvenfit/zvenfit-autotests/.github/workflows/staging-smoke.yml@532b3097c7cf532c9627f1ef7a241ded5da72321
+    uses: zvenfit/zvenfit-autotests/.github/workflows/staging-smoke.yml@ee5aae485cc4e009b782bfee1602d2eb19c416b0
     with:
-      autotests_ref: 532b3097c7cf532c9627f1ef7a241ded5da72321
+      autotests_ref: ee5aae485cc4e009b782bfee1602d2eb19c416b0
     secrets:
       STAGING_BASIC_AUTH_USERNAME: ${{ secrets.STAGING_BASIC_AUTH_USERNAME }}
       STAGING_BASIC_AUTH_PASSWORD: ${{ secrets.STAGING_BASIC_AUTH_PASSWORD }}
