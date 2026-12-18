@@ -381,13 +381,22 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 ```
 
 Отличий, кроме согласованных параллельных правок, нет. `p1.json` целиком не загружать:
-согласованная правка соседнего графика после экспорта пропала бы. Ветку после отката не
-сливать. Если она уже слита, полный revert-PR не делать: он вернул бы старый запрос
-действующего alert `zvenfit_function_runtime_errors`, хотя в консоли alert не меняли.
-Вместо этого сверить `scripts/monitoring.dashboard.json` в `main` с `p3.json` и отдельным PR
-вернуть только девять целевых полей панели, связанные описания графиков в `monitoring.md` и
-`knowledge-base/dashboards.md` и их тесты. Запрос alert в конфиге (дословно из консоли)
-и `dashboard.runtimeErrors` не трогать.
+согласованная правка соседнего графика после экспорта пропала бы. Действующий алерт
+`zvenfit_function_runtime_errors` в консоли не менять. Его селектор
+`alerts.zvenfit_function_runtime_errors.metricSelector` в Git не откатывать.
+
+- **До слияния** ветку с панелью после отката не сливать. Если её больше не планируют
+  выпускать, вынести в отдельный PR к `main` только результат сверки алерта с консолью
+  (дословный селектор, связанную документацию и тесты). Изменения панели и
+  `dashboard.runtimeErrors` в этот PR не включать.
+- **После слияния** полный revert вернул бы в Git старый селектор алерта. Сверить
+  `scripts/monitoring.dashboard.json` в `main` с `p3.json`. В отдельном PR вернуть в JSON
+  панели только девять полей п. 3 к значениям из `p3.json`. В том же PR восстановить
+  в `scripts/monitoring.config.json` селектор `dashboard.runtimeErrors.metricSelector`
+  по `query` графика **Cloud Functions: ошибки** из `p3.json` (в формате конфига,
+  без пробелов вокруг `=`). Иначе drift-check покажет расхождение в `dashboard`.
+  Обновить описания графиков в `docs/monitoring.md` и `knowledge-base/dashboards.md`,
+  а также тесты графиков и `dashboard.runtimeErrors.metricSelector`. Проверки алерта сохранить.
 
 ## Готовые селекторы raw logs
 
