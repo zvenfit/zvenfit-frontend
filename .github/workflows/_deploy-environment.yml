@@ -43,6 +43,10 @@ on:
         description: Public production or authenticated staging gateway
         required: true
         type: string
+      staging_cookie_analytics_profile:
+        description: Cookie analytics profile for the authenticated staging build
+        type: string
+        default: fixture
       gateway_name:
         description: Pre-provisioned API Gateway name or disabled
         required: true
@@ -484,6 +488,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.deployment_environment }}
+    env:
+      COOKIE_ANALYTICS_MODE: ${{ inputs.deployment_environment == 'staging' && inputs.site_access_mode == 'authenticated-gateway' && inputs.staging_cookie_analytics_profile || 'disabled' }}
+      COOKIE_CONSENT_VERSION: ${{ inputs.staging_cookie_analytics_profile == 'metrika' && vars.COOKIE_CONSENT_VERSION || '' }}
+      COOKIE_CONSENT_TTL_DAYS: ${{ inputs.staging_cookie_analytics_profile == 'metrika' && vars.COOKIE_CONSENT_TTL_DAYS || '' }}
+      COOKIE_METRIKA_PRODUCTION_ID: ${{ inputs.staging_cookie_analytics_profile == 'metrika' && vars.COOKIE_METRIKA_PRODUCTION_ID || '' }}
+      COOKIE_METRIKA_STAGING_ID: ${{ inputs.staging_cookie_analytics_profile == 'metrika' && vars.COOKIE_METRIKA_STAGING_ID || '' }}
+      COOKIE_ANALYTICS_UTM_ALLOWLIST: ${{ inputs.staging_cookie_analytics_profile == 'metrika' && vars.COOKIE_ANALYTICS_UTM_ALLOWLIST || '' }}
     permissions:
       contents: read
       id-token: write

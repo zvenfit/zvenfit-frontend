@@ -44,9 +44,18 @@ test('the site stylesheet is minified as the legacy build did and keeps classic 
   assert.match(minified, /@media screen and \(max-width:767px\)/);
 });
 
-test('the source has no byte order mark: clean-css would drop the font import behind it', () => {
+test('the locally hosted font definitions survive CSS minification', () => {
   assert.notEqual(SOURCE.charCodeAt(0), 0xfeff);
-  assert.match(minifySiteCss(SOURCE), /^@import url\(/);
+  const minified = minifySiteCss(SOURCE);
+  assert.doesNotMatch(minified, /fonts\.bunny\.net|cdn\.jsdelivr\.net/);
+  for (const name of ['roboto', 'roboto-condensed']) {
+    for (const subset of ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext']) {
+      const file = `/fonts/${name}-${subset}-wght-normal.woff2`;
+      assert.ok(minified.includes(file), file);
+      assert.ok(fs.existsSync(path.join(ROOT, 'public', file)), file);
+    }
+    assert.ok(fs.existsSync(path.join(ROOT, 'public', `fonts/${name}.OFL.txt`)));
+  }
 });
 
 test('the minifier version is pinned, because the built file name does not follow its output', () => {
