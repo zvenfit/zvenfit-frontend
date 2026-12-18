@@ -46,11 +46,14 @@ beacon events нельзя трактовать как bots: edge также с�
 - IP и полный User-Agent;
 - случайный `page_view_id`, `webdriver` и function `request_id`.
 
-Retention общей Cloud Logging group — 14 дней (было 3 дня; увеличено 18 сентября
+Записи `site_page_view` вместе с IP, User-Agent и полным URL хранятся в логах
+Monium 31 день
+([согласовано в #121](https://github.com/zvenfit/zvenfit-frontend/issues/121#issuecomment-7833385004)).
+14 дней — retention общей Cloud Logging group (было 3 дня; увеличено 18 сентября
 2026, см. [monitoring-operations](monitoring-operations.md#увеличение-срока-хранения-для-двухнедельных-разборов)).
-Столько же хранятся IP, User-Agent и полный URL из page view. В labels метрики разрешены только
-`traffic_class` и `host`, то есть не больше 12 штатных рядов. `page` тоже
-остаётся только в логах: произвольные 404 URL сделали бы его высококардинальной
+В labels метрики разрешены только `traffic_class` и `host`, то есть не больше
+12 штатных рядов. `page` тоже остаётся только в логах: произвольные 404 URL
+сделали бы его высококардинальной
 label. IP, URL, referrer, User-Agent и IDs тем более нельзя добавлять в grouping.
 
 Beacon не подключается к `404.html`, поэтому сканирование произвольных URL и
@@ -83,7 +86,7 @@ Object Storage и отдельного lifecycle. Повторный `page_view_
    `series_sum({..., name="zvenfit_site_page_views_by_class_5m"})`;
 2. stacked bars page views по `traffic_class`, включая долю `known_bot` и
    `synthetic`;
-3. при ручном разборе — top `meta.page` непосредственно в трёхдневных логах,
+3. при ручном разборе — top `meta.page` непосредственно в логах,
    не как metric label;
 4. рядом встроенные `edge.requests`, `edge.requests_status`,
    `edge.requests_cache_status`, `edge.bytes_sent` и
@@ -103,9 +106,11 @@ Cloud Logging с тем же event selector. Добавлять ради это�
 
 ## Стоимость и ограничения
 
-При масштабе ZvenFit вызовы функции и объём трёхдневных логов должны помещаться
-в общие free tiers billing account. Log-derived metric с четырьмя ограниченными
-labels стоит пренебрежимо мало. Проверяй фактическое потребление в billing:
+По оценке для трёхдневного хранения вызовы функции и объём логов при масштабе
+ZvenFit помещаются в общие free tiers billing account. Для 31 дня в Monium
+отдельной оценки нет — стоимость нужно сверить с фактическим потреблением.
+Log-derived metric с четырьмя ограниченными labels стоит пренебрежимо мало.
+Проверяй фактическое потребление в billing:
 free tiers разделяются с другими ресурсами аккаунта.
 
 Платный CDN log export, Query и DataLens этой схеме не нужны.
