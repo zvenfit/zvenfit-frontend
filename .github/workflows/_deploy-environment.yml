@@ -146,6 +146,7 @@ jobs:
           LEAD_API_URL: https://example.invalid/lead
           SCHEDULE_API_URL: https://example.invalid/schedule
           TRAFFIC_API_URL: https://example.invalid/traffic
+          YANDEX_METRIKA_ID: '123456'
           ASSET_VERSION: ci-${{ github.run_number }}
         run: npm run test:build
 
@@ -484,6 +485,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.deployment_environment }}
+    env:
+      YANDEX_METRIKA_ID: ${{ inputs.deployment_environment == 'production' && vars.YANDEX_METRIKA_ID || '' }}
     permissions:
       contents: read
       id-token: write
@@ -521,6 +524,10 @@ jobs:
           fi
           if [ -z "$TRAFFIC_API_URL" ]; then
             echo "ERROR: TRAFFIC_API_URL is empty — deploy-traffic-function output was not passed" >&2
+            exit 1
+          fi
+          if [ "$NODE_ENV" = production ] && [ -z "$YANDEX_METRIKA_ID" ]; then
+            echo "ERROR: Set YANDEX_METRIKA_ID in the production GitHub Environment" >&2
             exit 1
           fi
           echo "Building environment: $NODE_ENV"
