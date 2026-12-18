@@ -430,6 +430,45 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 точка прошла без `Alarm`, [`monitoring.md`](monitoring.md#alerts)), поэтому график
 **Cloud Functions: ошибки** по-прежнему проверяется отдельно.
 
+### Две ветки alert серверных ошибок расписания
+
+Решение [#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7839657446):
+alert `zvenfit_schedule_runtime_errors` читает два агрегата —
+`zvenfit_schedule_runtime_errors_1m` (системные `ERROR`) и `zvenfit_schedule_error_fields_1m`
+(системные строки с `errorType`/`errorMessage`, не `ERROR`) — двумя рядами без суммы, с
+упрощённым применением политик. Делается в консоли после слияния PR.
+
+1. До правки записать в #124 карточку `zvenfit_schedule_runtime_errors_1m` и все поля alert:
+   запрос, `max`, Warning `> 0`, Alarm `> 0.5`, окно 5 мин, задержка 3 мин,
+   «Отсутствие метрик по селектору» — `OK`, «Применение политик», метки, каналы,
+   статусы и повтор. Ожидается запрос `name="zvenfit_schedule_runtime_errors_1m"` и
+   «Строгое». Если запрос или другие поля отличаются от Git либо карточка
+   `zvenfit_schedule_error_fields_1m` уже есть — ничего не менять, написать в #124.
+2. **Метрики по логам** → **Создать**: название и ID `zvenfit_schedule_error_fields_1m`,
+   селектор логов — строкой из [готовых селекторов](#готовые-селекторы-raw-logs)
+   («Системные строки расписания с полями ошибки»), `count`, окно 1 минута, без
+   группировки, итоговая метрика —
+   `{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_error_fields_1m"}`.
+   В превью селектора за последние дни должно быть 0 или несколько строк расписания с
+   полями ошибки; ошибка запроса — остановиться и написать в #124. После сохранения
+   открыть карточку заново и сверить селектор, окно, функцию, группировку и итоговую
+   метрику с Git; при расхождении исправить до правки alert.
+3. Alert `zvenfit_schedule_runtime_errors` → **Редактировать**: запрос —
+   `{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_runtime_errors_1m|zvenfit_schedule_error_fields_1m"}`; «Применение политик» — «Упрощенное». Другие поля не трогать. **Сохранить**.
+4. Перезагрузить alert и сверить с записью п. 1: отличаться могут только запрос и
+   «Применение политик». Любое другое отличие — вернуть это поле по записи, затем
+   откат по п. 5 и запись в #124. Drift-check после правки не показывает строк этого
+   alert и агрегата.
+5. **Откат:** вернуть запрос alert на `name="zvenfit_schedule_runtime_errors_1m"` и
+   «Строгое», удалить карточку `zvenfit_schedule_error_fields_1m`, затем отдельный PR:
+   в `scripts/monitoring.config.json` убрать агрегат и `relaxedPolicy`, вернуть
+   `metricId` и запрос с одним `name`; убрать агрегат из
+   `scripts/verify-schedule-function-id.cjs` (иначе деплой расписания остановится);
+   тесты и документацию.
+
+Строк с полями ошибки может не быть и при настоящей ошибке: системные строки
+приходят не от всех вызовов ([раздел 10](monitoring.md#10-schedule-runtime-errors)).
+
 ## Готовые селекторы raw logs
 
 Логи функций приходят в Monium в `service="__serverless-functions__"`: записи
@@ -444,10 +483,11 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 `resource_id` (облачный ID функции, а не имя из таблицы Taxonomy). Имя события
 приходит в `message`. Селекторы ниже — production-функций.
 
-В [конфигурации мониторинга](../scripts/monitoring.config.json) четыре агрегата читают
+В [конфигурации мониторинга](../scripts/monitoring.config.json) пять агрегатов читают
 `__serverless-functions__`: `zvenfit_retry_worker_log_heartbeat_v2_1m`,
-`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m` и
-`zvenfit_schedule_client_cancellations_5m`. Остальные метрики по логам пока читают
+`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
+`zvenfit_schedule_error_fields_1m` и `zvenfit_schedule_client_cancellations_5m`.
+Остальные метрики по логам пока читают
 `service="default"` и фильтруют по `meta.*`. За проверенный период в этом источнике
 нет записей. Селекторы ниже предназначены для ручного поиска. Порядок обновления
 агрегатов описан в [monitoring.md](monitoring.md).
@@ -496,14 +536,20 @@ application logs не записываются. 30.11.2026 запрос с по�
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message!=*"Code: 499"}
 ```
 
+Системные строки расписания с полями ошибки (не `ERROR`):
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level!="ERROR", message=*"errorType|errorMessage"}
+```
+
 Клиентские отмены расписания:
 
 ```text
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message=*"Code: 499"}
 ```
 
-Это селекторы агрегатов `zvenfit_schedule_runtime_errors_1m` и
-`zvenfit_schedule_client_cancellations_5m`
+Это селекторы агрегатов `zvenfit_schedule_runtime_errors_1m`,
+`zvenfit_schedule_error_fields_1m` и `zvenfit_schedule_client_cancellations_5m`
 ([`monitoring.md`](monitoring.md#10-schedule-runtime-errors), разделы 10–11).
 Найденная отмена 25.11.2026 19:07 МСК пришла с `source="system"`. Без
 `source="system"` в выборку попадут ERROR приложения (`fitbase_schedule_error`),
@@ -519,7 +565,7 @@ Synthetic smoke records помечаются `"synthetic":true` и
 | Функция | Runtime-сигнал | Где видна функция | Paging |
 | --- | --- | --- | --- |
 | `zvenfit-telegram-lead` | managed `functions_errors` | subalert `resource_id=zvenfit-telegram-lead` | `zvenfit_function_runtime_errors` |
-| `zvenfit-fitbase-schedule` | managed `functions_errors`; дополнительно `zvenfit_fitbase_errors_5m` для обработанных ошибок и `zvenfit_schedule_runtime_errors_1m` для необработанных (пробел в наблюдении, [`monitoring.md`](monitoring.md#10-schedule-runtime-errors)) | subalert `resource_id=zvenfit-fitbase-schedule` | общий runtime multialert плюс два schedule application/runtime alerts |
+| `zvenfit-fitbase-schedule` | managed `functions_errors`; дополнительно `zvenfit_fitbase_errors_5m` для обработанных ошибок и `zvenfit_schedule_runtime_errors_1m` с `zvenfit_schedule_error_fields_1m` для необработанных (пробел в наблюдении, [`monitoring.md`](monitoring.md#10-schedule-runtime-errors)) | subalert `resource_id=zvenfit-fitbase-schedule` | общий runtime multialert плюс два schedule application/runtime alerts |
 | `zvenfit-site-traffic` | managed `functions_errors` | subalert `resource_id=zvenfit-site-traffic` | `zvenfit_function_runtime_errors` |
 
 Runtime errors и throttling всех трёх функций покрывают два multialert-а,

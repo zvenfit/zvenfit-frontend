@@ -24,6 +24,7 @@ const ALERT_FIELDS = [
   'displayName',
   'scope',
   'metricId',
+  'metricIds',
   'metricSelector',
   'queries',
   'signal',
