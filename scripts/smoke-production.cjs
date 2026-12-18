@@ -183,11 +183,12 @@ async function runSmoke({
   ]);
 
   extractScriptUrl(leadPage, 'lead-form.js', origin);
+  extractScriptUrl(leadPage, 'traffic-beacon.js', origin);
   extractScriptUrl(schedulePage, 'schedule.js', origin);
 
   const leadConfigUrl = extractScriptUrl(leadPage, 'lead-config.js', origin);
   const scheduleConfigUrl = extractScriptUrl(schedulePage, 'schedule-config.js', origin);
-  const trafficConfigUrl = `${origin}/js/traffic-config.js`;
+  const trafficConfigUrl = extractScriptUrl(leadPage, 'traffic-config.js', origin);
   const [leadConfig, scheduleConfig, trafficConfig] = await Promise.all([
     fetchText(transport, leadConfigUrl, 'lead config', authorizationHeaders),
     fetchText(transport, scheduleConfigUrl, 'schedule config', authorizationHeaders),
@@ -251,7 +252,12 @@ async function runSmoke({
       Origin: origin,
       'Content-Type': 'text/plain;charset=UTF-8',
     },
-    body: '{',
+    body: JSON.stringify({
+      page_view_id: `smoke-${Date.now()}`,
+      url: `${origin}/`,
+      referrer: '',
+      webdriver: true,
+    }),
   });
   if (trafficResponse.status !== 204) {
     throw new Error(`smoke-production: traffic API returned HTTP ${trafficResponse.status}, expected 204`);
@@ -267,7 +273,7 @@ async function runSmoke({
       : 'smoke-production: lead API preflight and CORS are healthy (no lead was created)',
   );
   log('smoke-production: schedule API returned JSON successfully');
-  log('smoke-production: legacy traffic API discarded the probe payload');
+  log('smoke-production: traffic API accepted a synthetic page view');
 
   return { origin, leadApiUrl, scheduleApiUrl, trafficApiUrl };
 }

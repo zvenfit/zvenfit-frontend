@@ -42,11 +42,13 @@ test('rejects pages whose generated w-node ids are mostly absent from Webflow CS
   assert.match(duplicate.errors.join('\n'), /contains duplicate ids/);
 });
 
+const trafficConfig = '<script src="/js/traffic-config.js" defer></script>';
+const trafficBeacon = '<script src="/_astro/traffic-beacon.Ab123456.js" defer></script>';
 const consentLoader = '<script src="/_astro/cookie-consent.Ab123456.js" defer></script>';
 function distPage({ mode = 'disabled', route = 'offer/index.html', webflow = 'https://storage.yandexcloud.net/zvenfit/v2/js/webflow.js?v=ci', attributes = '', head = '', body = '<p id="a">x</p>' } = {}) {
   const pagePath = route === '404.html' ? '/404/' : `/${route.replace(/index\.html$/, '')}`;
   const config = JSON.stringify({ mode, path: pagePath, version: `${mode}:test`, attemptBase: 512 }).replace(/"/g, '&quot;');
-  return `<!DOCTYPE html><html lang="ru" data-wf-page="69ae68a15d10e15990081f0d"${attributes}><head><meta name="referrer" content="strict-origin">${head}</head><body><section data-cookie-consent="${config}" hidden></section>${consentLoader}${body}<script src="${webflow}" type="text/javascript" defer></script></body></html>`;
+  return `<!DOCTYPE html><html lang="ru" data-wf-page="69ae68a15d10e15990081f0d"${attributes}><head><meta name="referrer" content="strict-origin">${head}</head><body><section data-cookie-consent="${config}" hidden></section>${consentLoader}${body}<script src="${webflow}" type="text/javascript" defer></script>${route === '404.html' ? '' : trafficConfig + trafficBeacon}</body></html>`;
 }
 
 // The smallest site the build contract accepts: the pages its full-site checks
@@ -152,6 +154,9 @@ test('production_activation_defaults_off: explicit staging rejects the productio
   try {
     const robots = 'User-agent: *\nDisallow: /\n';
     const pages = sitePages({ mode: 'metrika' });
+    for (const counterId of ['107738850', '111578297']) {
+      assert.ok(problems(pages, { robots, counterId }).includes(`${FRAME} contains a production counter ID on staging`));
+    }
     assert.deepEqual(problems(pages, { robots, counterId: values.COOKIE_METRIKA_STAGING_ID }), []);
     assert.deepEqual(problems(pages, { robots, counterId: values.COOKIE_METRIKA_PRODUCTION_ID }), [
       `${FRAME} contains a production counter ID on staging`,
@@ -181,13 +186,29 @@ test('built_routes_have_no_eager_trackers, including 404 and noscript', () => {
     '<noscript><img src="https://mc.yandex.ru/watch/107738850"></noscript>',
     '<link rel="preconnect" href="https://fonts.bunny.net">',
     '<iframe src="/js/cookie-analytics-frame.html"></iframe>',
-    '<script src="/js/traffic-config.js"></script>',
     '<script src="https://api-maps.yandex.ru/2.1"></script>',
   ]) {
     const route = '404.html';
     assert.deepEqual(problems({ ...SITE, [route]: distPage({ route, body: tracker }) }), [`${route} contains an eager analytics, map or font resource`]);
   }
   assert.deepEqual(problems({ ...SITE, '404.html': distPage({ route: '404.html' }) }), []);
+});
+
+test('the technical beacon runs once after its config, outside 404 and the analytics frame', () => {
+  const route = 'offer/index.html';
+  const pair = trafficConfig + trafficBeacon;
+  for (const scripts of ['', trafficConfig, trafficBeacon, pair + pair, trafficBeacon + trafficConfig,
+    pair.replace(' defer', ' async'), pair.replace(' defer', ''), pair.replace('.Ab123456.js', '.js')]) {
+    assert.deepEqual(problems({ ...SITE, [route]: SITE[route].replace(pair, scripts) }),
+      [`${route} must load one deferred traffic config followed by one deferred traffic beacon`]);
+  }
+  for (const body of [trafficConfig, trafficBeacon, pair]) {
+    assert.deepEqual(problems({ ...SITE, '404.html': distPage({ route: '404.html', body }) }),
+      ['404.html must not emit technical page views']);
+  }
+  const dist = fixture({ pages: SITE });
+  fs.appendFileSync(path.join(dist, FRAME), pair);
+  assert.throws(() => checkBuild({ dist, sources: SITE_SOURCES }), /cookie-analytics-frame.html must not emit technical page views/);
 });
 
 test('rejects a missing, duplicated or non-deferred cookie settings loader', () => {

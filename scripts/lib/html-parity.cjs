@@ -503,7 +503,7 @@ function normalizeCookieMode(document, expected, comparison) {
     const { mode, origin, version, allowlist, attemptBase, ...shared } = JSON.parse(config.value);
     if (mode !== expected) throw new Error('unexpected cookie profile');
     if (expected === 'disabled' && Array.isArray(shared.cookies)) {
-      shared.cookies = shared.cookies.filter(name => name !== '_ym_visorc_107738850');
+      shared.cookies = shared.cookies.filter(name => name !== '_ym_visorc_107738850' && name !== '_ym_visorc_111578297');
     }
     config.value = JSON.stringify(shared);
     panel.childNodes = [];

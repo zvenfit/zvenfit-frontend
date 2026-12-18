@@ -3,6 +3,7 @@
 import CookieConsent from '../components/CookieConsent.astro';
 import OpenGraph from '../components/OpenGraph.astro';
 import StructuredData from '../components/StructuredData.astro';
+import TrafficBeacon from '../components/TrafficBeacon.astro';
 import WebflowRuntime from '../components/WebflowRuntime.astro';
 import { SITE_URL, buildMode, pagePathFromUrl } from '../lib/site';
 import { resolveStructuredDataUrl, structuredDataConfig } from '../lib/structured-data';
@@ -75,5 +76,5 @@ const ogSiteName = structuredDataConfig.openGraph?.siteName || structuredDataCon
   <StructuredData pagePath={pagePath} title={title} description={description} />
   {mode === 'staging' && <meta name="robots" content="noindex, nofollow" />}
 </head>
-<body class="body"><slot />{cookieFooter && <footer class="compact-site-footer"><a href="/contacts/platforms/" class="link">Контакты и приложение</a> <a href="/privacy/" class="link">Политика конфиденциальности</a></footer>}<CookieConsent pagePath={pagePath} /><WebflowRuntime /><slot name="scripts" /></body>
+<body class="body"><slot />{cookieFooter && <footer class="compact-site-footer"><a href="/contacts/platforms/" class="link">Контакты и приложение</a> <a href="/privacy/" class="link">Политика конфиденциальности</a></footer>}<CookieConsent pagePath={pagePath} /><WebflowRuntime /><slot name="scripts" />{pagePath !== '/404.html' && <TrafficBeacon />}</body>
 </html>

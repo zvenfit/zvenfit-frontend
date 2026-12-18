@@ -7,7 +7,10 @@
   "include": [
     "src/entrypoints/stand-provider.ts",
     "src/entrypoints/stand-schedule.ts",
-    "src/entrypoints/stand-none.ts"
+    "src/entrypoints/stand-none.ts",
+    "src/entrypoints/stand-timeout.ts",
+    "src/entrypoints/stand-oom.ts",
+    "src/entrypoints/stand-init.ts"
   ],
   "exclude": ["build", "build-staging", "build-stand", "node_modules", "src/**/__tests__/**"]
 }

@@ -99,6 +99,58 @@ test('reports taxonomy, channel and dashboard drift in addition to metric thresh
   assert.match(output, /alerts\.zvenfit_legacy_alert: unexpected/);
 });
 
+test('reports the schedule aggregates of a snapshot from before #123 until both cards are switched', () => {
+  // Form of a snapshot taken before #123 (Git then): old source, resource_type, grouping by resource_id. The live
+  // cards on 10.12 also read service="default", with message="Code: 499" in both.
+  const before = {
+    zvenfit_schedule_client_cancellations_5m:
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", resource_type="serverless.function", resource_id="d4e80noc1hjn2g8u0beq", level="ERROR", message=*"Code: 499"}',
+    zvenfit_schedule_runtime_errors_1m:
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", resource_type="serverless.function", resource_id="d4e80noc1hjn2g8u0beq", level="ERROR", message!=*"Code: 499"}',
+  };
+  const snapshot = liveSnapshot();
+  const card = id => snapshot.logMetrics.find(item => item.id === id);
+  const selector = id => JSON.stringify(config.logMetrics.find(item => item.id === id).selector);
+  for (const [id, oldSelector] of Object.entries(before)) {
+    Object.assign(card(id), { sourceType: 'platform-runtime', selector: oldSelector, grouping: ['resource_id'] });
+  }
+  const differences = fields =>
+    Object.entries(before).flatMap(([id, oldSelector]) =>
+      [
+        ['selector', `${selector(id)}, received ${JSON.stringify(oldSelector)}`],
+        ['sourceType', '"serverless-functions-log", received "platform-runtime"'],
+        ['grouping', '[], received ["resource_id"]'],
+      ]
+        .filter(([field]) => fields.includes(field))
+        .map(([field, values]) => `logMetrics.${id}.${field}: expected ${values}`),
+    );
+
+  assert.deepEqual(diffMonitoringState(config, snapshot), differences(['selector', 'sourceType', 'grouping']));
+
+  // sourceType is a Git field: the snapshot takes it from Git, selector and grouping from the live card.
+  for (const id of Object.keys(before)) card(id).sourceType = 'serverless-functions-log';
+  assert.deepEqual(diffMonitoringState(config, snapshot), differences(['selector', 'grouping']));
+
+  // Half-applied migration: the selector was switched, the grouping was left.
+  for (const id of Object.keys(before)) card(id).selector = JSON.parse(selector(id));
+  assert.deepEqual(diffMonitoringState(config, snapshot), differences(['grouping']));
+
+  for (const id of Object.keys(before)) card(id).grouping = [];
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+});
+
+test('reports a half-applied migration: new selector with the old grouping', () => {
+  // Snapshot taken from the live card after only the selector was switched (#146): grouping stays old.
+  const snapshot = liveSnapshot();
+  const metric = snapshot.logMetrics.find(item => item.id === 'zvenfit_fitbase_errors_5m');
+  metric.grouping = ['meta.application', 'meta.environment', 'meta.service', 'resource_id'];
+
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'logMetrics.zvenfit_fitbase_errors_5m.grouping: expected [], received ' +
+      '["meta.application","meta.environment","meta.service","resource_id"]',
+  ]);
+});
+
 test('ignores ordering-only differences in label and channel collections', () => {
   const snapshot = liveSnapshot();
   snapshot.logMetrics.find(item => item.id === 'zvenfit_site_page_views_by_class_5m').grouping.reverse();

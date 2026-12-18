@@ -153,8 +153,26 @@ http
     }
 
     if (req.method === 'POST' && req.url === '/traffic') {
-      res.writeHead(204);
-      res.end();
+      let body = '';
+      req.on('data', chunk => (body += chunk));
+      req.on('end', () => {
+        try {
+          const payload = JSON.parse(body);
+          console.log('\n📈 Получен page view:');
+          console.log({
+            page_view_id: payload.page_view_id || 'missing',
+            url: payload.url || 'missing',
+            webdriver: payload.webdriver === true,
+            user_agent: req.headers['user-agent'] || '',
+          });
+          console.log('---');
+          res.writeHead(204);
+          res.end();
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'invalid_json' });
+        }
+      });
+
       return;
     }
 
@@ -184,7 +202,7 @@ http
   .listen(PORT, HOST, () => {
     console.log(`🚀 Mock API сервер запущен: http://${HOST}:${PORT}`);
     console.log('  POST /          — lead form');
-    console.log('  POST /traffic   — legacy compatibility response');
+    console.log('  POST /traffic   — page-view log');
     if (useFitbaseSchedule) {
       console.log('  GET  /schedule  — Fitbase API (live)');
       console.log(`  domain: ${process.env.FITBASE_DOMAIN}`);

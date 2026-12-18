@@ -29,9 +29,10 @@ staging и E2E, и только после их успеха production. **Deplo
 | Allowed origins | только `https://staging.zvenfit.ru` | production domains |
 
 Для проверки событий ошибок расписания ([#122](https://github.com/zvenfit/zvenfit-frontend/issues/122))
+и сбоев среды выполнения ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123))
 в staging-каталоге временно создаётся приватная функция стенда
 `zvenfit-fitbase-schedule-stand`, см. [`monitoring-operations.md`](monitoring-operations.md#стенд-ошибок-расписания);
-после приёмки она удаляется.
+после обеих проверок она удаляется.
 
 `scripts/validate-deployment-config.cjs` проверяет эту карту до cloud-команд.
 Staging не может получить production resource name или production backend artifact.
@@ -129,6 +130,8 @@ anonymous probes прямых URL bucket/Functions.
 
 Lead и schedule integrations также используют tag `staging-live`.
 
+Для сквозной проверки [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) откройте страницу стенда в браузере вне автотестов, отметьте время и проверьте один POST на `/api/traffic`. В журнале стендовой функции найдите соответствующую запись `site_page_view`. В закрытом пятиминутном окне после агрегации сверьте число записей с общим счётчиком и суммой четырёх классов. Публикуйте только время и агрегаты. Ответ 204 сам по себе не подтверждает запись. Сценарии cookie перехватывают запрос, чтобы тестовые параметры URL не попадали в журнал.
+
 ## Проверка профиля `metrika` на защищённом стенде
 
 Заполнить в GitHub Environment `staging` переменные `COOKIE_CONSENT_VERSION`,
@@ -180,7 +183,7 @@ commit SHA. Его отдельный config жёстко разрешает е�
 Basic Auth, `noindex`, управление согласием в `fixture`, synthetic schedule и
 browser validation формы. Успешная отправка заявки в E2E проверяется с перехватом POST.
 
-Production smoke проверяет доступность статических файлов и API, включая совместимый ответ старого маршрута статистики. Он не создаёт лид. E2E не
+Production smoke проверяет доступность статических файлов и API, включая отправку синтетического просмотра в `site-traffic`. Он не создаёт лид. E2E не
 может быть направлен на production: любой другой origin отклоняется при загрузке
 Playwright config в `zvenfit-autotests` до запуска браузера.
 

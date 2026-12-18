@@ -38,6 +38,7 @@ export function pagePathFromUrl(url: URL): string {
 
 const draftCookiePrompt =
   'Разрешите использовать cookie и похожие технологии для статистики посещений и определения источников перехода?';
+const productionCounters = ['107738850', '111578297'];
 const utmKeys = ['utm_source', 'utm_medium', 'utm_campaign'] as const;
 
 export async function cookieConsentConfig() {
@@ -83,7 +84,7 @@ export async function cookieConsentConfig() {
       !/^[1-9][0-9]{0,11}$/.test(counterId) ||
       (build === 'staging' && (!productionId || !/^[1-9][0-9]{0,11}$/.test(productionId))) ||
       stagingId === productionId ||
-      (build === 'staging' && stagingId === '107738850'))
+      (build === 'staging' && productionCounters.includes(counterId)))
   ) {
     throw new Error('Cookie analytics requires an isolated counter for this environment');
   }
@@ -138,9 +139,9 @@ export async function cookieConsentConfig() {
     '_tmr_lvidTS',
   ];
   if (build === 'production') {
-    cookies.push('_ym_visorc_107738850');
+    cookies.push(...productionCounters.map(id => `_ym_visorc_${id}`));
   }
-  if (counterId) {
+  if (counterId && !productionCounters.includes(counterId)) {
     cookies.push(`_ym_visorc_${counterId}`);
   }
 

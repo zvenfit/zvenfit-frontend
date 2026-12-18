@@ -88,7 +88,7 @@
   function showCheckFailure() {
     revoke();
     status.textContent =
-      'Не удалось проверить настройки cookie. Аналитика в этой вкладке отключена. При следующем открытии страницы сайт снова проверит сохранённый выбор.';
+      'Не удалось проверить настройки cookie. Дополнительная аналитика в этой вкладке отключена. При следующем открытии страницы сайт снова проверит сохранённый выбор.';
     region.hidden = dismissed;
   }
   function stop() {
@@ -247,7 +247,8 @@
   function failedAllow() {
     blockTab();
     revoke();
-    status.textContent = 'Не удалось сохранить согласие на аналитику. Аналитика в этой вкладке отключена.';
+    status.textContent =
+      'Не удалось сохранить согласие на аналитику. Дополнительная аналитика в этой вкладке отключена.';
     region.hidden = dismissed;
   }
   function persistDeny() {
@@ -342,7 +343,7 @@
   cleanLegacyData();
   if (!available) {
     region.dataset.cookieDisabled = '';
-    status.textContent = 'Аналитика на сайте отключена.';
+    status.textContent = 'Дополнительная аналитика на сайте отключена.';
 
     return;
   }

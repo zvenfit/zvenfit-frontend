@@ -174,8 +174,23 @@ function canonicalCookiePath(route) {
   return route === '404.html' ? '/404/' : `/${route.replace(/index\.html$/, '')}`;
 }
 
+function checkTrafficScripts(route, document, errors) {
+  const scripts = findElements(document, node => node.tagName === 'script' &&
+    /traffic-(?:config|beacon)\./i.test(attributeValue(node, 'src') || ''));
+  if (route === '404.html' || route === FRAME) {
+    if (scripts.length) errors.push(`${route} must not emit technical page views`);
+    return;
+  }
+  const [config, beacon] = scripts;
+  if (scripts.length !== 2 || attributeValue(config, 'src') !== '/js/traffic-config.js' ||
+      !/^\/_astro\/traffic-beacon\.[\w-]+\.js$/.test(attributeValue(beacon, 'src')) ||
+      scripts.some(node => attributeValue(node, 'defer') === undefined || attributeValue(node, 'async') !== undefined)) {
+    errors.push(`${route} must load one deferred traffic config followed by one deferred traffic beacon`);
+  }
+}
+
 function built_routes_have_no_eager_trackers(route, html, frame, errors) {
-  if (/(?:googletagmanager\.com|google-analytics\.com|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|fontsource\/fonts|\/js\/(?:maps|traffic)-config\.js|\/_astro\/(?:analytics|utm-attribution|traffic-beacon|yandex-map)\.|<iframe\b|<noscript\b|cookie-analytics-frame\.)/i.test(html)) {
+  if (/(?:googletagmanager\.com|google-analytics\.com|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|fontsource\/fonts|\/js\/maps-config\.js|\/_astro\/(?:analytics|utm-attribution|yandex-map)\.|<iframe\b|<noscript\b|cookie-analytics-frame\.)/i.test(html)) {
     errors.push(`${route} contains an eager analytics, map or font resource`);
   }
   const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].filter(match => hashedAsset('cookie-consent.js').test(match[0]));
@@ -183,6 +198,7 @@ function built_routes_have_no_eager_trackers(route, html, frame, errors) {
     errors.push(`${route} must have one deferred cookie settings script`);
   }
   const document = parse(html, { scriptingEnabled: false });
+  checkTrafficScripts(route, document, errors);
   if (!hasReferrerPolicy(document, 'strict-origin')) {
     errors.push(`${route} must have exactly one strict-origin referrer policy`);
   }
@@ -206,6 +222,7 @@ function checkFrame(dist, pages, mode, errors, expected = process.env.COOKIE_ANA
   }
   const html = fs.readFileSync(pathname, 'utf8');
   const document = parse(html, { scriptingEnabled: false });
+  checkTrafficScripts(FRAME, document, errors);
   const settings = readCookieConfig(document, 'data-cookie-analytics-frame');
   if (!hasReferrerPolicy(document, 'no-referrer') ||
       !/<meta name="robots" content="noindex, nofollow">/i.test(html) || !settings ||
@@ -213,7 +230,7 @@ function checkFrame(dist, pages, mode, errors, expected = process.env.COOKIE_ANA
     errors.push(`${FRAME} has an invalid analytics boundary`);
     return settings;
   }
-  if (mode === 'staging' && (html.includes('107738850') || settings.counterId === process.env.COOKIE_METRIKA_PRODUCTION_ID && settings.counterId)) {
+  if (mode === 'staging' && (html.includes('107738850') || html.includes('111578297') || settings.counterId === process.env.COOKIE_METRIKA_PRODUCTION_ID && settings.counterId)) {
     errors.push(`${FRAME} contains a production counter ID on staging`);
   }
   const script = html.match(/<script\b[^>]*src="([^"]+)"/i)?.[1];
@@ -515,7 +532,7 @@ if (require.main === module) {
     console.log('check-build: CDN webflow.js, hashed own assets, no-cache runtime configs and generated maps config verified');
     console.log('check-build: site stylesheet equals its legacy clean-css minification, no range media queries');
     console.log('check-build: licence texts of the vendored code served at /js/vendor/ with the source bytes');
-    console.log('check-build: cookie settings, isolated analytics profile and absence of eager trackers verified on every route');
+    console.log('check-build: cookie settings, isolated analytics profile and technical beacon placement verified');
     console.log('check-build: Webflow page ids, duplicate ids and w-node CSS coverage verified');
     console.log('check-build: every trainer page has rules for its w-node ids and its photo class');
     console.log('check-build: trainer pages have the collection headings and unique titles and descriptions');

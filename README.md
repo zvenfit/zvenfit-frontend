@@ -58,7 +58,7 @@ Browser / Playwright (suite: zvenfit-autotests)
 Cloud Functions собираются из отдельных composition roots. Production-артефакты содержат Telegram/Fitbase
 адаптеры, staging-артефакты — только staging sink/fixtures; runtime-переключателей между ними нет.
 
-Legacy site-traffic endpoint → HTTP 204 compatibility response
+Browser page-view beacon → stateless site-traffic function → Cloud Logging → Monium
 
 Local development
   ├─ mock-server :3000
@@ -86,7 +86,8 @@ production и публикует тег версии. Подробности и 
 | Lead API / YDB / Telegram | `functions/lead-intake/src/`                           |
 | Fitbase API               | `functions/fitbase-schedule/src/`                      |
 | Staging Basic authorizer  | `functions/staging-authorizer/src/`                    |
-| Настройки cookie и прежний маршрут статистики | `src/scripts/cookie-consent.js`, `functions/site-traffic/` |
+| Настройки cookie          | `src/scripts/cookie-consent.js`, `src/components/CookieConsent.astro` |
+| Техническая посещаемость  | `src/scripts/traffic-beacon.js`, `functions/site-traffic/` |
 | Сборка и эндпоинты конфигов | `astro.config.mjs`, `src/pages/js/*-config.js.ts`, `src/pages/sitemap.xml.ts`, `src/pages/robots.txt.ts` |
 | Сравнение двух сборок     | `scripts/compare-dist.cjs`, `scripts/lib/`, `scripts/parity-allowlist.json` (ручной инструмент, см. ниже) |
 | Release: staging → E2E → production | `.github/workflows/main.yml`                 |
@@ -155,7 +156,7 @@ npm run smoke:production
 | [`docs/launch-checklist.md`](docs/launch-checklist.md)                   | Повторяемая проверка каждого production-релиза                                      |
 | [`docs/monitoring.md`](docs/monitoring.md)                               | Логи, метрики, алерты, dashboard и synthetic tests                                  |
 | [`docs/monitoring-operations.md`](docs/monitoring-operations.md)         | Договорённости, ссылки, готовые log-селекторы и incident runbook                     |
-| [`docs/site-traffic-analytics.md`](docs/site-traffic-analytics.md)       | Совместимый ответ для прежнего маяка                            |
+| [`docs/site-traffic-analytics.md`](docs/site-traffic-analytics.md)       | Stateless page views, traffic classes и dashboard Monium                            |
 | [`docs/utm-attribution-marketing.md`](docs/utm-attribution-marketing.md) | UTM-разметка для маркетинга                                                         |
 | [`docs/astro-migration.md`](docs/astro-migration.md)                     | Миграция на Astro: инварианты, этапы, контракт паритета, откат                      |
 | [`docs/future/README.md`](docs/future/README.md)                         | Несогласованные будущие инициативы и discovery-планы                                |
