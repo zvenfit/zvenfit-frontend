@@ -4747,6 +4747,10 @@ html[data-zvenfit-page="mini-groups"] body {
     margin-top: 15px;
     font-size: 12px;
   }
+
+  .form .smalltxt .bold-text-2 {
+    display: inline;
+  }
 }
 
 #w-node-cb5099cb-a39d-b6a2-9dbf-597fb5bf5ba9-9716bd19 {
