@@ -83,7 +83,7 @@
         "targets": [
           {
             "dataSourceId": "37bb817c-c972-46ed-8087-d7d2517bac05",
-            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"serverless-functions\", name = \"functions_errors\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
+            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", cluster = \"default\", service = \"__serverless-functions__\", name = \"functions_errors\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
             "textMode": true,
             "hidden": false,
             "name": "A",
@@ -889,7 +889,7 @@
         "targets": [
           {
             "dataSourceId": "37bb817c-c972-46ed-8087-d7d2517bac05",
-            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"serverless-functions\", name = \"functions_throttles\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
+            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", cluster = \"default\", service = \"__serverless-functions__\", name = \"functions_throttles\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
             "textMode": true,
             "hidden": false,
             "name": "A",
@@ -987,7 +987,7 @@
         "targets": [
           {
             "dataSourceId": "37bb817c-c972-46ed-8087-d7d2517bac05",
-            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"serverless-functions\", name = \"functions_max_queue_duration\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
+            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", cluster = \"default\", service = \"__serverless-functions__\", name = \"functions_max_queue_duration\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
             "textMode": true,
             "hidden": false,
             "name": "A",
@@ -1020,7 +1020,7 @@
           "yaxisSettings": {
             "left": {
               "type": "YAXIS_TYPE_LINEAR",
-              "title": "мс",
+              "title": "с",
               "min": "",
               "max": "",
               "unitFormat": "UNIT_FORMAT_UNSPECIFIED",
@@ -1045,7 +1045,7 @@
           "tableSettings": null
         },
         "nameHidingSettings": null,
-        "description": "",
+        "description": "Секунды: точка 0.00004458 ≈ Queuing Duration 0.045 мс в REPORT изолированного вызова той же версии (16.12.2026); справочник указывает мс.",
         "title": "Cloud Functions: максимум ожидания в очереди",
         "displayLegend": true,
         "freeze": "FREEZE_DURATION_UNSPECIFIED",
@@ -1085,7 +1085,7 @@
         "targets": [
           {
             "dataSourceId": "37bb817c-c972-46ed-8087-d7d2517bac05",
-            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"serverless-functions\", name = \"functions_inflight\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
+            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", cluster = \"default\", service = \"__serverless-functions__\", name = \"functions_inflight\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
             "textMode": true,
             "hidden": false,
             "name": "A",
@@ -1143,7 +1143,7 @@
           "tableSettings": null
         },
         "nameHidingSettings": null,
-        "description": "",
+        "description": "Прореживание по умолчанию усредняет точки: одиночный вызов на длинном окне выглядит как дробь меньше 1.",
         "title": "Cloud Functions: одновременные вызовы",
         "displayLegend": true,
         "freeze": "FREEZE_DURATION_UNSPECIFIED",
@@ -1183,7 +1183,7 @@
         "targets": [
           {
             "dataSourceId": "37bb817c-c972-46ed-8087-d7d2517bac05",
-            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"serverless-functions\", name = \"functions_max_memory\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
+            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", cluster = \"default\", service = \"__serverless-functions__\", name = \"functions_max_memory\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
             "textMode": true,
             "hidden": false,
             "name": "A",
@@ -1241,7 +1241,7 @@
           "tableSettings": null
         },
         "nameHidingSettings": null,
-        "description": "",
+        "description": "Байт. Не память одного вызова: значение бывает больше памяти функции даже при максимуме за шаг, а сумма за шаг его ещё увеличивает. Max Memory Used в REPORT (Node.js) — показание на начало выполнения запроса, а не пик за вызов.",
         "title": "Cloud Functions: максимум памяти",
         "displayLegend": true,
         "freeze": "FREEZE_DURATION_UNSPECIFIED",

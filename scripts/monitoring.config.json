@@ -97,7 +97,7 @@
     },
     "runtimeErrors": {
       "title": "Cloud Functions: ошибки",
-      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"serverless-functions\", name=\"functions_errors\", resource_id=\"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
+      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", name=\"functions_errors\", resource_id=\"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
       "pagingAlert": true,
       "decomposeBy": ["resource_id"]
     },
@@ -381,7 +381,7 @@
       "id": "zvenfit_function_runtime_errors",
       "displayName": "ZvenFit · Cloud Functions: ошибки выполнения",
       "scope": "production-functions",
-      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"serverless-functions\", name=\"functions_errors\", resource_id=\"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
+      "metricSelector": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"__serverless-functions__\", cluster = \"default\", name = \"functions_errors\", resource_id = \"zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic\"}",
       "aggregation": "max",
       "operator": ">",
       "warning": 0,
