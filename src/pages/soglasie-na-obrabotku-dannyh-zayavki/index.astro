@@ -1,0 +1,23 @@
+---
+import Footer from '../../components/Footer.astro';
+import Menu from '../../components/Menu.astro';
+import Base from '../../layouts/Base.astro';
+
+export const sitemap = { updated: '2026-12-16', changefreq: 'yearly', priority: '0.3' };
+---
+<Base title="Согласие на обработку данных заявки | ZvenFit" description="Согласие на обработку персональных данных из формы заявки фитнес-клуба ZvenFit">
+  <div class="grain-overlay"></div>
+  <Menu variant="plain" secondary={{"label":"к форме заявки","href":"/forma-dlya-zayavki/","block":1}} />
+  <div class="divider"></div>
+  <main>
+    <section aria-labelledby="lead-consent-heading">
+      <h1 id="lead-consent-heading" class="p1 policy">Согласие на обработку персональных данных заявки</h1>
+      <p class="body_txt">Я даю согласие ИП Бовт Инне Александровне (ИНН 503245058536, ОГРНИП 325508100782380), оператору персональных данных, на обработку данных из формы заявки на zvenfit.ru, чтобы оператор мог рассмотреть заявку и связаться со мной выбранным способом.</p>
+      <p class="body_txt">Согласие распространяется на имя, номер телефона, выбранный способ связи и имя пользователя Telegram, если я его указал.</p>
+      <p class="body_txt">Для рассмотрения заявки оператор может собирать, записывать, систематизировать, хранить, уточнять и использовать эти данные, передавать их лицам, привлекаемым для технической обработки заявки и связи со мной, а также удалять и уничтожать данные. Обработка возможна с использованием средств автоматизации и вручную.</p>
+      <p class="body_txt">Согласие действует до достижения цели обработки или до отзыва, если я отзову его раньше. Для отзыва я могу написать по адресу <a href="mailto:zvenfit-reception@yandex.ru" class="link-2">zvenfit-reception@yandex.ru</a> и сообщить номер телефона из заявки.</p>
+    </section>
+  </main>
+  <div class="divider"></div>
+  <Footer location="chekhova" />
+</Base>
