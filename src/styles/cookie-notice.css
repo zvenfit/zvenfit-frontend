@@ -14,6 +14,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Keep controls above the sticky notice when the browser scrolls them into view. */
+@media (min-height: 361px) {
+  body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, select, textarea, [role='button']):not([data-cookie-dismiss]) {
+    scroll-margin-bottom: min(50vh, calc(var(--cookie-notice-height, 11rem) + max(1rem, env(safe-area-inset-bottom))));
+  }
+}
+
 .cookie-notice[hidden] {
   display: none;
 }
