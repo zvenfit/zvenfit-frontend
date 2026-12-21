@@ -28,7 +28,7 @@
   margin-block: 0 0.5rem;
 }
 
-.cookie-consent a {
+.cookie-consent [role='link'] {
   color: #fff;
   text-decoration: underline;
   text-underline-offset: 0.15em;
@@ -81,15 +81,6 @@ html:has(.w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], input:focus,
 
 .privacy-footer-mobile-only {
   display: none;
-}
-
-#cookies,
-#lead-consent {
-  scroll-margin-top: 6.5rem;
-}
-
-#cookies {
-  margin-top: 6.5rem;
 }
 
 .zvenfit-map--static {
