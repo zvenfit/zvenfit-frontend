@@ -1,9 +1,13 @@
+body {
+  --cookie-notice-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
 .cookie-notice {
   position: sticky;
-  bottom: max(1rem, env(safe-area-inset-bottom));
+  bottom: var(--cookie-notice-bottom);
   z-index: 99;
   width: min(100%, 35rem);
-  margin: 1rem auto max(1rem, env(safe-area-inset-bottom));
+  margin: 1rem auto var(--cookie-notice-bottom);
   box-sizing: border-box;
   padding: 1rem;
   border: 1px solid #646464;
@@ -15,10 +19,8 @@
 }
 
 /* Keep controls above the sticky notice when the browser scrolls them into view. */
-@media (min-height: 361px) {
-  body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, select, textarea, [role='button']):not([data-cookie-dismiss]) {
-    scroll-margin-bottom: min(50vh, calc(var(--cookie-notice-height, 11rem) + max(1rem, env(safe-area-inset-bottom))));
-  }
+body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, select, textarea, [role='button']):not([data-cookie-dismiss]) {
+  scroll-margin-bottom: min(50vh, calc(var(--cookie-notice-height, 0px) + var(--cookie-notice-bottom)));
 }
 
 .cookie-notice[hidden] {
@@ -27,6 +29,10 @@
 
 .cookie-notice p {
   margin: 0 0 0.75rem;
+  /* Scroll only the text at large font sizes so the dismiss button stays reachable. */
+  max-height: calc(100vh / 3);
+  max-height: calc(100dvh / 3);
+  overflow-y: auto;
 }
 
 .cookie-notice [role='link'] {
@@ -54,12 +60,6 @@
 }
 
 /* Let the notice scroll with the footer when it could cover active controls. */
-body:has(form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
+body:has(.w-form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
   bottom: auto;
-}
-
-@media (max-height: 360px) {
-  .cookie-notice {
-    bottom: auto;
-  }
 }
