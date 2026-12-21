@@ -71,25 +71,18 @@
     });
   }
 
-  function readFromStorage(storage) {
-    if (!storage) {
-      return null;
-    }
-
+  // Browsers can deny access to the storage property itself, before getItem or setItem runs.
+  function readFromStorage(name) {
     try {
-      return parseRecord(storage.getItem(STORAGE_KEY));
+      return parseRecord(window[name].getItem(STORAGE_KEY));
     } catch {
       return null;
     }
   }
 
-  function writeToStorage(storage, params) {
-    if (!storage) {
-      return false;
-    }
-
+  function writeToStorage(name, params) {
     try {
-      storage.setItem(STORAGE_KEY, serializeRecord(params));
+      window[name].setItem(STORAGE_KEY, serializeRecord(params));
 
       return true;
     } catch {
@@ -135,10 +128,10 @@
   function readStoredParams() {
     const readers = [
       function () {
-        return readFromStorage(window.localStorage);
+        return readFromStorage('localStorage');
       },
       function () {
-        return readFromStorage(window.sessionStorage);
+        return readFromStorage('sessionStorage');
       },
       function () {
         return readCookie();
@@ -160,8 +153,8 @@
       return;
     }
 
-    writeToStorage(window.localStorage, params);
-    writeToStorage(window.sessionStorage, params);
+    writeToStorage('localStorage', params);
+    writeToStorage('sessionStorage', params);
     writeCookie(params);
   }
 
