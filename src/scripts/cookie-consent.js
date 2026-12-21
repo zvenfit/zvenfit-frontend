@@ -87,9 +87,13 @@
   }
   function showCheckFailure() {
     revoke();
+    region.hidden = dismissed;
+    // A late pageshow or focus check must not replace a failed save message.
+    if (blockedInTab && status.textContent) {
+      return;
+    }
     status.textContent =
       'Не удалось проверить настройки cookie. Дополнительная аналитика в этой вкладке отключена. При следующем открытии страницы сайт снова проверит сохранённый выбор.';
-    region.hidden = dismissed;
   }
   function stop() {
     const previous = current;

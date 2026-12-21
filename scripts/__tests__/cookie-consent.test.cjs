@@ -143,6 +143,9 @@ test('decision_storage_failure_fail_closed', () => {
     assert.equal(app.searchReads, 0);
     assert.match(app.status.textContent, /проверить/i);
     app.accept();
+    assert.match(app.status.textContent, /сохранить/i);
+    app.handlers.pageshow({ persisted: false });
+    assert.match(app.status.textContent, /сохранить/i);
     assert.equal(app.frames.length, 0);
   }
   const app = mount({ saved: JSON.stringify(valid) });
