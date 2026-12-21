@@ -83,6 +83,21 @@ function normalizeCollection(items, fields, name) {
     .sort((left, right) => String(left.id).localeCompare(String(right.id)));
 }
 
+// The console response names the field relaxedPolicyMode; absent means the console default: strict policy
+// application. A snapshot holding both fields with different values is ambiguous (e.g. an old relaxedPolicy left next
+// to a fresh relaxedPolicyMode), so it is rejected instead of trusting either one (#161).
+function relaxedPolicyOf(alert) {
+  const { relaxedPolicy, relaxedPolicyMode } = alert;
+  if (relaxedPolicy != null && relaxedPolicyMode != null && relaxedPolicy !== relaxedPolicyMode) {
+    throw new Error(
+      `monitoring drift: alerts.${alert.id} has relaxedPolicy=${JSON.stringify(relaxedPolicy)} and relaxedPolicyMode=${JSON.stringify(relaxedPolicyMode)}; ` +
+        'keep only the value from the fresh console response',
+    );
+  }
+
+  return relaxedPolicy ?? relaxedPolicyMode ?? false;
+}
+
 function normalizeMonitoringState(state, options = {}) {
   const { inheritNotificationPolicy = true } = options;
   const defaultChannelIds = state.notificationPolicy?.channelIds;
@@ -90,9 +105,7 @@ function normalizeMonitoringState(state, options = {}) {
   const defaultRepeatMinutes = state.notificationPolicy?.repeatMinutes;
   const alerts = state.alerts?.map(alert => ({
     ...alert,
-    // The console response names the field relaxedPolicyMode; absent means
-    // the console default: strict policy application.
-    relaxedPolicy: alert.relaxedPolicy ?? alert.relaxedPolicyMode ?? false,
+    relaxedPolicy: relaxedPolicyOf(alert),
     notificationChannelIds:
       inheritNotificationPolicy && alert.notificationChannelIds === undefined
         ? defaultChannelIds

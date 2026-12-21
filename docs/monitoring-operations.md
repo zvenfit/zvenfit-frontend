@@ -405,26 +405,41 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 с `relaxedPolicy: true`. Очередь [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120)
 не нужна: панель не меняется.
 
+Проверка сохранённого режима (пп. 1, 3, 4): перезагрузить страницу alert, прочитать
+«Применение политик» и записать значение в #124; затем снять свежий снимок для drift-check
+([правила снимка](monitoring.md#read-only-drift-check)) и в актуальном `main` (`git pull`)
+запустить `npm run check:monitoring-drift -- --snapshot <снимок>`. Строки drift-check других
+ресурсов к этой правке не относятся. Сообщение
+`… has relaxedPolicy=… and relaxedPolicyMode=…` (код `2`) — в снимке конфликт полей режима:
+оставить в снимке одно поле из свежего ответа консоли и запустить снова.
+
 1. До правки открыть alert и записать в #124 текущие значения всех полей из п. 3 и
    «Применение политик» (ожидается «Строгое»). Если там уже «Упрощенное» — ничего не
-   менять, написать в #124.
+   менять: выполнить проверку сохранённого режима (ожидается «Упрощенное», drift-check —
+   как в п. 3) и написать результат в #124.
 2. **Редактировать** → «Применение политик» → «Упрощенное» → **Сохранить**. Другие поля не
    трогать.
-3. Перезагрузить страницу alert и сверить с конфигом: запрос как в
+3. Проверка сохранённого режима: ожидается «Упрощенное». Сверить с конфигом: запрос как в
    [Панели Cloud Functions](#панели-cloud-functions), `max`, Warning `> 0`, Alarm `> 0.5`, окно
    5 мин, задержка 30 с, «Отсутствие метрик по селектору» — `OK`, «Отсутствие точек в окне
    вычисления» — `OK`, без прореживания, `CRITICAL`, метки, разложение по `resource_id`,
    каналы Telegram и Email, статусы, повтор 30 мин — и с записью п. 1. Любое отличие, кроме
    «Применение политик», — вернуть это поле по записи п. 1, затем откат по п. 4 и запись в
-   #124. Drift-check после правки покажет у этого alert только строку
+   #124. Drift-check по свежему снимку покажет у этого alert только строку
    `alerts.zvenfit_function_runtime_errors.groupNotifications` (см.
-   [Панели Cloud Functions](#панели-cloud-functions)); до правки — ещё
-   `alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false`.
-4. **Откат:** то же поле → «Строгое» → **Сохранить**, затем отдельный PR, который убирает
-   `relaxedPolicy` у этого alert в `scripts/monitoring.config.json`, тесты и документацию
-   (этот раздел, [`monitoring.md`](monitoring.md#alerts) и снимок drift-check). До слияния
-   такого PR drift-check покажет строку
-   `alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false`.
+   [Панели Cloud Functions](#панели-cloud-functions)). Если после перезагрузки «Строгое» —
+   изменение не сохранилось: повторить п. 2 один раз; не сохранилось и после повтора —
+   запись в #124. Если на странице «Упрощенное», а drift-check показывает
+   `alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false` —
+   проверить, что поле режима перенесено в снимок; консоль не трогать.
+4. **Откат:** то же поле → «Строгое» → **Сохранить**, затем проверка сохранённого режима:
+   ожидается «Строгое»; до слияния PR отката drift-check покажет у этого alert строки
+   `alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false` и
+   `groupNotifications`. Иначе повторить откат один раз, затем запись в #124. Затем
+   отдельный PR, который убирает `relaxedPolicy` у этого alert в
+   `scripts/monitoring.config.json`, тесты и документацию (этот раздел,
+   [`monitoring.md`](monitoring.md#alerts) и снимок drift-check); после его слияния
+   drift-check по свежему снимку — только строка `groupNotifications`.
 
 Упрощённая политика не гарантирует `Alarm` на каждую ошибку (18.12.2026 на стенде одна
 точка прошла без `Alarm`, [`monitoring.md`](monitoring.md#alerts)), поэтому график

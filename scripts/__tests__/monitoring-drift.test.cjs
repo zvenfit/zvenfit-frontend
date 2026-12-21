@@ -98,6 +98,33 @@ test('the runtime alert compares relaxed policy application; other alerts defaul
   ]);
 });
 
+test('a snapshot with conflicting relaxedPolicy and relaxedPolicyMode is rejected', () => {
+  // #161 review: an old relaxedPolicy=true left in the snapshot must not hide a fresh relaxedPolicyMode=false.
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_function_runtime_errors');
+  alert.relaxedPolicy = true;
+  alert.relaxedPolicyMode = false;
+  assert.throws(
+    () => diffMonitoringState(config, snapshot),
+    /alerts\.zvenfit_function_runtime_errors has relaxedPolicy=true and relaxedPolicyMode=false/,
+  );
+
+  // The reverse conflict is rejected too; it is not read as the expected value.
+  alert.relaxedPolicy = false;
+  alert.relaxedPolicyMode = true;
+  assert.throws(() => diffMonitoringState(config, snapshot), /relaxedPolicyMode=true/);
+
+  // Both fields with the same value are not a conflict.
+  alert.relaxedPolicy = true;
+  alert.relaxedPolicyMode = true;
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+  alert.relaxedPolicy = false;
+  alert.relaxedPolicyMode = false;
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false',
+  ]);
+});
+
 test('preserves per-alert notification delivery overrides', () => {
   const snapshot = liveSnapshot();
   const alert = snapshot.alerts.find(item => item.id === 'zvenfit_monium_metrics_failures');

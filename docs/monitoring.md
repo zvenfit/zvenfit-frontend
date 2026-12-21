@@ -1158,8 +1158,10 @@ labels, notification channels и структуру dashboard. Для агрег
 `groupNotifications` ([Панели Cloud Functions](monitoring-operations.md#панели-cloud-functions)).
 Поле `relaxedPolicy` в снимке перенеси из поля `relaxedPolicyMode` ответа консоли
 («Применение политик»: «Упрощенное» — `true`, «Строгое» — `false`); drift-check читает и
-`relaxedPolicyMode`, если его оставить как есть. Если поля нет, считается строгое
-применение (`false`). В Git `true` только у `zvenfit_function_runtime_errors`.
+`relaxedPolicyMode`, если его оставить как есть. Если в снимке есть оба поля с разными
+значениями (например, старое `relaxedPolicy` рядом со свежим `relaxedPolicyMode`), drift-check
+завершается с кодом `2`: оставь одно поле из свежего ответа консоли. Если поля нет, считается
+строгое применение (`false`). В Git `true` только у `zvenfit_function_runtime_errors`.
 
 Поля `filters`, `sourceType` и `synthetic` берутся из Git. В старом снимке обнови их
 для тех агрегатов, которые уже переведены на новый источник в Git.
