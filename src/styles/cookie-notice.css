@@ -1,0 +1,58 @@
+.cookie-notice {
+  position: sticky;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 99;
+  width: min(100%, 35rem);
+  margin: 1rem auto max(1rem, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  padding: 1rem;
+  border: 1px solid #646464;
+  border-radius: 0.75rem;
+  background: #232323;
+  color: #fff;
+  font: 400 1rem/1.45 Roboto, Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.cookie-notice[hidden] {
+  display: none;
+}
+
+.cookie-notice p {
+  margin: 0 0 0.75rem;
+}
+
+.cookie-notice [role='link'] {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.cookie-notice button {
+  width: 100%;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  padding: 0.5em;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: #f2f2f2;
+  color: #202020;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cookie-notice button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Let the notice scroll with the footer when it could cover active controls. */
+body:has(form:focus-within, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
+  bottom: auto;
+}
+
+@media (max-height: 360px) {
+  .cookie-notice {
+    bottom: auto;
+  }
+}
