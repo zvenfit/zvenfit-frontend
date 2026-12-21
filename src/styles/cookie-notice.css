@@ -16,7 +16,7 @@
 
 /* Keep controls above the sticky notice when the browser scrolls them into view. */
 @media (min-height: 361px) {
-  body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, select, textarea, [role='button']):not([data-cookie-dismiss]) {
+  body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, select, textarea, [role='button']):not([data-cookie-dismiss]) {
     scroll-margin-bottom: min(50vh, calc(var(--cookie-notice-height, 11rem) + max(1rem, env(safe-area-inset-bottom))));
   }
 }
@@ -54,7 +54,7 @@
 }
 
 /* Let the notice scroll with the footer when it could cover active controls. */
-body:has(form:focus-within, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
+body:has(form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
   bottom: auto;
 }
 
