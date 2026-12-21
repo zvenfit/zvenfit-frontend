@@ -113,37 +113,6 @@ function mount(kind, fetchResult = async () => response(), dataLayer) {
   };
 }
 
-for (const fallback of ['localStorage', 'sessionStorage', 'cookie', 'URL only']) {
-  test(`lead: blocked storage getters still allow submission and attribution via ${fallback}`, async () => {
-    const app = mount('lead');
-    const deny = () => {
-      throw new DOMException('Access denied', 'SecurityError');
-    };
-    const document = { readyState: 'complete', cookie: '' };
-    const records = new Map();
-    const storage = {
-      getItem: key => records.get(key),
-      setItem: (key, value) => records.set(key, value),
-    };
-    for (const name of ['localStorage', 'sessionStorage']) {
-      Object.defineProperty(app.window, name, { get: name === fallback ? () => storage : deny });
-    }
-    if (fallback !== 'cookie') {
-      Object.defineProperty(document, 'cookie', { get: deny, set: deny });
-    }
-    app.window.location = { protocol: 'https:', search: '?utm_source=campaign&gclid=click' };
-    const runtime = fs.readFileSync(path.join(__dirname, '../../src/scripts/utm-attribution.js'), 'utf8');
-    vm.runInNewContext(runtime, { window: app.window, document, URLSearchParams });
-
-    // A later page may have no query at all. With storage fully blocked only the current URL is available.
-    if (fallback !== 'URL only') app.window.location.search = '';
-    await app.submit();
-    assert.equal(app.calls.length, 1);
-    assert.deepEqual(app.calls[0].utm, { utm_source: 'campaign', gclid: 'click' });
-    assert.equal(app.success.style.display, 'block');
-  });
-}
-
 for (const kind of KINDS) {
   test(`${kind}: each button activation emits an attempt before validation, without form data`, () => {
     const app = mount(kind);

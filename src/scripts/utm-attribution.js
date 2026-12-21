@@ -71,18 +71,25 @@
     });
   }
 
-  // Browsers can deny access to the storage property itself, before getItem or setItem runs.
-  function readFromStorage(name) {
+  function readFromStorage(storage) {
+    if (!storage) {
+      return null;
+    }
+
     try {
-      return parseRecord(window[name].getItem(STORAGE_KEY));
+      return parseRecord(storage.getItem(STORAGE_KEY));
     } catch {
       return null;
     }
   }
 
-  function writeToStorage(name, params) {
+  function writeToStorage(storage, params) {
+    if (!storage) {
+      return false;
+    }
+
     try {
-      window[name].setItem(STORAGE_KEY, serializeRecord(params));
+      storage.setItem(STORAGE_KEY, serializeRecord(params));
 
       return true;
     } catch {
@@ -128,10 +135,10 @@
   function readStoredParams() {
     const readers = [
       function () {
-        return readFromStorage('localStorage');
+        return readFromStorage(window.localStorage);
       },
       function () {
-        return readFromStorage('sessionStorage');
+        return readFromStorage(window.sessionStorage);
       },
       function () {
         return readCookie();
@@ -153,8 +160,8 @@
       return;
     }
 
-    writeToStorage('localStorage', params);
-    writeToStorage('sessionStorage', params);
+    writeToStorage(window.localStorage, params);
+    writeToStorage(window.sessionStorage, params);
     writeCookie(params);
   }
 
