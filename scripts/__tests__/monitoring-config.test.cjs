@@ -830,10 +830,12 @@ test('runtime multialert covers every production function and keeps schedule can
     metric => metric.id === 'zvenfit_schedule_client_cancellations_5m',
   );
 
-  assert.match(generalRuntimeAlert.metricSelector, /name="functions_errors"/);
-  assert.match(generalRuntimeAlert.metricSelector, /resource_id="zvenfit-telegram-lead\|/);
-  assert.match(generalRuntimeAlert.metricSelector, /zvenfit-fitbase-schedule/);
-  assert.match(generalRuntimeAlert.metricSelector, /zvenfit-site-traffic/);
+  // The runtime alert keeps the console text verbatim (spaces around "="), so match on the compacted form.
+  const generalRuntimeSelector = generalRuntimeAlert.metricSelector.replace(/ = /g, '=');
+  assert.match(generalRuntimeSelector, /name="functions_errors"/);
+  assert.match(generalRuntimeSelector, /resource_id="zvenfit-telegram-lead\|/);
+  assert.match(generalRuntimeSelector, /zvenfit-fitbase-schedule/);
+  assert.match(generalRuntimeSelector, /zvenfit-site-traffic/);
   assert.equal(generalRuntimeAlert.aggregation, 'max');
   assert.equal(generalRuntimeAlert.scope, 'production-functions');
   assert.deepEqual(generalRuntimeAlert.decomposeBy, ['resource_id']);
@@ -846,8 +848,8 @@ test('runtime multialert covers every production function and keeps schedule can
     generalRuntimeAlert.notificationChannelIds,
     config.notificationPolicy.channelIds,
   );
-  assert.doesNotMatch(generalRuntimeAlert.metricSelector, /cdn-analytics/);
-  assert.doesNotMatch(generalRuntimeAlert.metricSelector, /resource_id="d4e/);
+  assert.doesNotMatch(generalRuntimeSelector, /cdn-analytics/);
+  assert.doesNotMatch(generalRuntimeSelector, /resource_id="d4e/);
 
   assert.match(throttlesAlert.metricSelector, /name="functions_throttles"/);
   for (const resourceId of [
@@ -1437,6 +1439,111 @@ test('traffic runtime errors page through the shared multialert and legacy state
     'Трафик: технические сессии людей',
   ]);
   assert.match(monitoringDocs, /zvenfit-site-traffic.*zvenfit_function_runtime_errors/is);
+});
+
+// Cloud Functions metrics live in cluster="default", service="__serverless-functions__"
+// (https://yandex.cloud/ru/docs/functions/metrics). The explorer does not run the old form without a cluster
+// (service="serverless-functions"), and the panels on it were empty (#124, console 09.12 and 11.12.2026).
+// resource_id carries the function name, not the cloud ID.
+const FUNCTION_NAMES = 'zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic';
+const functionMetricQuery = (name, spaced) =>
+  spaced
+    ? `{project = "${config.project}", cluster = "default", service = "__serverless-functions__", name = "${name}", resource_id = "${FUNCTION_NAMES}"}`
+    : `{project="${config.project}", cluster="default", service="__serverless-functions__", name="${name}", resource_id="${FUNCTION_NAMES}"}`;
+
+test('Cloud Functions panels and the runtime multialert read the platform metrics service', () => {
+  const charts = dashboardExport.widgets.filter(widget => widget.multiSourceChart);
+  const panels = new Map(charts.map(widget => [widget.multiSourceChart.title, widget.multiSourceChart]));
+  assert.equal(panels.size, charts.length, 'chart titles are not unique');
+  const expected = {
+    'Cloud Functions: ошибки': 'functions_errors',
+    'Cloud Functions: ограничения запуска': 'functions_throttles',
+    'Cloud Functions: максимум ожидания в очереди': 'functions_max_queue_duration',
+    'Cloud Functions: одновременные вызовы': 'functions_inflight',
+    'Cloud Functions: максимум памяти': 'functions_max_memory',
+  };
+  for (const [title, name] of Object.entries(expected)) {
+    const panel = panels.get(title);
+    assert.ok(panel, `${title} is missing`);
+    assert.deepEqual(
+      panel.targets.map(target => target.query),
+      [functionMetricQuery(name, true)],
+      title,
+    );
+    // A hidden query leaves the chart as empty as the old form did.
+    assert.deepEqual(panel.targets.map(target => target.hidden), [false], `${title}: hidden query`);
+  }
+  // Labelled seconds: the metrics reference says milliseconds, but a raw point (0.00004458) matches the REPORT
+  // Queuing Duration (0.045 ms) of an isolated call of the same version only as seconds (16.12.2026,
+  // docs/monitoring.md).
+  assert.equal(
+    panels.get('Cloud Functions: максимум ожидания в очереди').visualizationSettings.yaxisSettings.left.title,
+    'с',
+  );
+  for (const title of [
+    'Cloud Functions: максимум ожидания в очереди',
+    'Cloud Functions: одновременные вызовы',
+    'Cloud Functions: максимум памяти',
+  ]) {
+    assert.match(panels.get(title).description, /\S/, `${title} has no reading note`);
+  }
+  // Max Memory Used in REPORT is documented for Node.js as the reading at the start of the request, not a peak.
+  assert.doesNotMatch(panels.get('Cloud Functions: максимум памяти').description, /Память одного вызова/);
+  assert.match(panels.get('Cloud Functions: максимум памяти').description, /на начало выполнения запроса/);
+
+  const runtimeAlert = config.alerts.find(alert => alert.id === 'zvenfit_function_runtime_errors');
+  assert.equal(config.dashboard.runtimeErrors.metricSelector, functionMetricQuery('functions_errors', false));
+  // Git keeps the alert query verbatim as the console stores it (runbook, 14.12.2026), so the drift-check compares it
+  // equal; its conditions are the reference form's. docs/monitoring.md shows the same text.
+  const conditions = selector =>
+    parseSelector(selector)
+      .map(({ label, operator, value }) => `${label}${operator}${value}`)
+      .sort();
+  const operationsDocs = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
+  const consoleQuery = /Его запрос в консоли [\d.]+:\n\n```text\n(\{[^\n]*\})\n```/.exec(operationsDocs)?.[1];
+  assert.ok(consoleQuery, 'docs/monitoring-operations.md does not record the console query');
+  assert.equal(runtimeAlert.metricSelector, consoleQuery);
+  assert.deepEqual(conditions(runtimeAlert.metricSelector), conditions(functionMetricQuery('functions_errors', false)));
+  assert.ok(monitoringDocs.includes(runtimeAlert.metricSelector), 'docs/monitoring.md shows another runtime query');
+  // Rule fields compared with the console on 14.12.2026.
+  const verified = ['aggregation', 'operator', 'warning', 'alarm', 'window', 'delay', 'noData', 'level'];
+  assert.deepEqual(Object.fromEntries(verified.map(key => [key, runtimeAlert[key]])), {
+    aggregation: 'max',
+    operator: '>',
+    warning: 0,
+    alarm: 0.5,
+    window: '5m',
+    delay: '30s',
+    noData: 'OK',
+    level: 'CRITICAL',
+  });
+
+  // Still on the old form, outside this change: p95 (#126); trigger errors (no error series in a month, checked
+  // on a stand in step 10 of #124); the throttles alert (it finds its series, see docs/monitoring.md).
+  const oldForm = /service ?= ?"serverless-functions"/;
+  // Every place a metric query lives: chart targets, desired-state dashboard entries, alert selectors and queries.
+  const remaining = [
+    ...charts.flatMap(widget =>
+      widget.multiSourceChart.targets.map(target => [widget.multiSourceChart.title, target.query]),
+    ),
+    ...Object.entries(config.dashboard).flatMap(([key, entry]) =>
+      [entry?.query, entry?.metricSelector].filter(Boolean).map(query => [`dashboard.${key}`, query]),
+    ),
+    ...config.alerts.flatMap(alert => [
+      [alert.id, alert.metricSelector || ''],
+      ...(alert.queries || []).map(query => [alert.id, query.query]),
+    ]),
+  ]
+    .filter(([, query]) => oldForm.test(query))
+    .map(([name]) => name)
+    .sort();
+  assert.deepEqual(remaining, [
+    'Cloud Functions: длительность p95',
+    'Retry-trigger и rate limiter: ошибки',
+    'dashboard.functionDurationP95',
+    'zvenfit_function_throttles',
+    'zvenfit_retry_trigger_errors',
+  ]);
 });
 
 test('every log selector is isolated by repository and environment', () => {
