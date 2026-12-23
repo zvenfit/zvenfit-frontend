@@ -76,7 +76,7 @@ event `site_page_view` в логи Monium. Monium считает page views пр
 | Metric | Что считается |
 | --- | --- |
 | `edge.requests` | Все CDN-запросы, включая HTML, assets и роботов |
-| `zvenfit_site_page_views_5m` | Записанные в лог события `site_page_view`, включая smoke релиза |
+| `zvenfit_site_page_views_5m` | Записанные в лог события `site_page_view`, включая smoke |
 | `zvenfit_site_page_views_<класс>_5m` | Те же записанные события одного класса: `browser_like`, `known_bot`, `synthetic`, `unknown` |
 | `zvenfit_site_page_views_by_class_5m` | Прежняя метрика, пуста; удаляется после приёмки [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) |
 | `edge.requests_status` | Встроенная разбивка CDN по HTTP status |
@@ -676,7 +676,7 @@ handler и не может привести к потере заявки. Эта
 - Window: 5 minutes, `count`, без группировки
 - Paging alert: none
 
-`zvenfit_site_page_views_5m` — все просмотры:
+`zvenfit_site_page_views_5m` — все записи `site_page_view`:
 
 ```text
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}

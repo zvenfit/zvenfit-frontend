@@ -449,8 +449,8 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 Селектор уже содержит `message="site_page_view"`. Для одного класса добавляется только
 `meta.stream_name="<класс>"`, второй `message` не нужен.
 
-К селекторам заявок и расписания добавляется `message="<событие>"` или `level`; значения полей
-приложения ищутся подстрокой в `meta.json_payload`. Безопасные диагностические поля ошибки внутри payload:
+К селекторам заявок и расписания с `source="user"` добавляется `message="<событие>"` или
+`level`; значения полей приложения ищутся подстрокой в `meta.json_payload`. Безопасные диагностические поля ошибки внутри payload:
 `error_type`, `error_code`, `retriable`, `upstream_status`, `stack_fingerprint`.
 Имена, телефоны, request/response body, authorization headers и секреты в
 application logs не записываются. 30.11.2026 запрос с подстрокой
