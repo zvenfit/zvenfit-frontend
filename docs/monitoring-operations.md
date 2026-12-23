@@ -129,7 +129,7 @@ Monium может перегенерировать внутренние UUID э�
 `scripts/monitoring.dashboard.json`, число alerts (сейчас 18) в
 `scripts/__tests__/monitoring-config.test.cjs` и `scripts/__tests__/monitoring-drift.test.cjs`,
 а для alert на log aggregate — ещё список log-alerts в `monitoring-config.test.cjs` и
-число `logMetrics` (сейчас 16) в `monitoring-drift.test.cjs`. В [`monitoring.md`](monitoring.md)
+число `logMetrics` (сейчас 21) в `monitoring-drift.test.cjs`. В [`monitoring.md`](monitoring.md)
 там же — строка таблицы [Alerts](monitoring.md#alerts), «Создай … алертов» и Cost estimate.
 Панель правят, когда alert
 уже создан в Monium с ID `<project>_<alert id>`, иначе плитки не будет. Ветку сливают после
@@ -412,10 +412,11 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 `resource_id` (облачный ID функции, а не имя из таблицы Taxonomy). Имя события
 приходит в `message`. Селекторы ниже — production-функций.
 
-В [конфигурации мониторинга](../scripts/monitoring.config.json) четыре агрегата читают
+В [конфигурации мониторинга](../scripts/monitoring.config.json) девять агрегатов читают
 `__serverless-functions__`: `zvenfit_retry_worker_log_heartbeat_v2_1m`,
-`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m` и
-`zvenfit_schedule_client_cancellations_5m`. Остальные метрики по логам пока читают
+`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
+`zvenfit_schedule_client_cancellations_5m` и пять счётчиков
+[просмотров](monitoring.md#12-site-page-views). Остальные метрики по логам пока читают
 `service="default"` и фильтруют по `meta.*`. За проверенный период в этом источнике
 нет записей. Селекторы ниже предназначены для ручного поиска. Порядок обновления
 агрегатов описан в [monitoring.md](monitoring.md).
@@ -439,9 +440,13 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="user"}
 ```
 
-Технический трафик сайта: тот же селектор с `resource_id` production-функции
-`zvenfit-site-traffic` (консоль: Cloud Functions → `zvenfit-site-traffic` →
-Обзор); в документации ID этой функции нет.
+Технический трафик сайта (production):
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}
+```
+
+Один класс выбирает дополнительное условие `meta.stream_name="<класс>"`.
 
 К селектору добавляется `message="<событие>"` или `level`; значения полей
 приложения ищутся подстрокой в `meta.json_payload`. Безопасные диагностические поля ошибки внутри payload:
