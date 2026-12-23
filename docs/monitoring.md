@@ -57,7 +57,7 @@ Top.Mail.Ru. Она отвечает на эксплуатационные во�
 
 На каждой HTML-странице build добавляет небольшой beacon. Он отправляет один
 POST в stateless-функцию `zvenfit-site-traffic`, а функция пишет structured
-event `site_page_view` в Cloud Logging. Monium считает page views прямо из этих
+event `site_page_view` в логи Monium. Monium считает page views прямо из этих
 логов и делит их на четыре взаимоисключающих класса:
 
 - `browser_like` — обычный browser-like User-Agent без признаков автоматизации;
@@ -76,7 +76,9 @@ event `site_page_view` в Cloud Logging. Monium считает page views пря
 | Metric | Что считается |
 | --- | --- |
 | `edge.requests` | Все CDN-запросы, включая HTML, assets и роботов |
-| `zvenfit_site_page_views_by_class_5m` | Валидные browser beacon events по `traffic_class`; taxonomy сохраняет приложение, компонент и функцию |
+| `zvenfit_site_page_views_5m` | Все валидные browser beacon events |
+| `zvenfit_site_page_views_<класс>_5m` | Те же события одного класса: `browser_like`, `known_bot`, `synthetic`, `unknown` |
+| `zvenfit_site_page_views_by_class_5m` | Прежняя метрика, пуста; удаляется после приёмки [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) |
 | `edge.requests_status` | Встроенная разбивка CDN по HTTP status |
 | `edge.requests_cache_status` | Встроенная разбивка CDN по cache status |
 | `edge.bytes_sent` | Встроенная скорость отдачи CDN |
@@ -95,11 +97,10 @@ edge.request_time_seconds{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
 Access-like event сохраняет IP, полный User-Agent, полный URL с query,
 referrer, `page_view_id` и признак `webdriver`. Это осознанный диагностический
 лог: в логах Monium он хранится 31 день (14 дней — retention Cloud Logging).
-Сырые поля нельзя добавлять в labels метрики: grouping ограничен `traffic_class`
-и фиксированной taxonomy
-`application` / `service` / `resource_id` — четыре штатных production-ряда.
-`host` и нормализованный `page` остаются полями лога: произвольные хосты и 404
-пути сделали бы их небезопасными высококардинальными labels.
+Сырые поля нельзя добавлять в labels метрики: у счётчиков просмотров нет
+группировки, класс задаёт селектор. `host` и нормализованный `page` остаются
+полями лога: произвольные хосты и 404 пути сделали бы их небезопасными
+высококардинальными labels.
 
 Отдельного client state нет: функция не использует HMAC, Lockbox, YDB, Object
 Storage, cookies или session timeout. `page_view_id` нужен только для поиска
@@ -109,7 +110,7 @@ Storage, cookies или session timeout. `page_view_id` нужен только 
 [`site-traffic-analytics.md`](site-traffic-analytics.md). Карточка freshness
 не используется: пользовательский dashboard Monium не встраивает raw-log строки,
 а последнее значение bucket не является временем события. Точный timestamp
-последнего `site_page_view` смотри в Cloud Logging.
+последнего `site_page_view` смотри в логах Monium.
 
 ## События приложения
 
@@ -662,8 +663,53 @@ handler и не может привести к потере заявки. Эта
 `session_acquire_*`, `session_create_*`. Значения заявки, параметры и текст SQL
 в эти события не попадают.
 
+### 12. Site page views
+
+- Window: 5 minutes, `count`, без группировки
+- Paging alert: none
+
+`zvenfit_site_page_views_5m` — все просмотры:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}
+```
+
+`zvenfit_site_page_views_browser_like_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="browser_like"}
+```
+
+`zvenfit_site_page_views_known_bot_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="known_bot"}
+```
+
+`zvenfit_site_page_views_synthetic_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="synthetic"}
+```
+
+`zvenfit_site_page_views_unknown_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="unknown"}
+```
+
+Функция пишет класс в поле `stream_name`, Monium хранит его в `meta.stream_name`.
+Сравнение точное. На staging-функции `site-traffic` 23.12.2026 оно проверено в поиске и
+в счётчиках четырёх классов.
+Настройка и сверка — в [`site-traffic-analytics.md`](site-traffic-analytics.md#счётчики-в-monium).
+
+Если функцию `zvenfit-site-traffic` пересоздадут, её ID изменится и счётчики молча опустеют:
+обнови `resource_id` в консоли, `scripts/monitoring.config.json`, тесте `monitoring-config.test.cjs`,
+здесь и в [`monitoring-operations.md`](monitoring-operations.md).
+
 Агрегаты `zvenfit_retry_worker_log_heartbeat_v2_1m`, `zvenfit_fitbase_errors_5m`,
-`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`
+`zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_client_cancellations_5m`
+и пять счётчиков [просмотров](#12-site-page-views)
 читают логи из `service="__serverless-functions__"`. Для остальных агрегатов
 источник — `service="default"`. Все агрегаты записывают результат в
 `service="logging_aggregates"`. Текущий шард использует метку `name` для ID,
@@ -1115,8 +1161,9 @@ npm run check:monitoring-drift -- --snapshot /path/to/monium-live.json
 порядок коллекций и сравнивает операционные поля: имена, selectors, thresholds,
 labels, notification channels и структуру dashboard. Для агрегатов по записям
 функций в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`,
-`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m` и
-`zvenfit_schedule_client_cancellations_5m`) в снимке указывай
+`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
+`zvenfit_schedule_client_cancellations_5m` и пять счётчиков
+[просмотров](#12-site-page-views)) в снимке указывай
 `sourceType: "serverless-functions-log"`. Переноси `selector` и `grouping` дословно
 из текущей карточки в консоли. Порядок меток в селекторе важен. Если в карточке
 нет группировки, укажи `[]`. Если поменяли только селектор, drift-check должен
@@ -1204,7 +1251,7 @@ Sessions пока не считаются. Cache/status/bytes/latency
 ## Cost estimate
 
 - Automatic Yandex Cloud metrics and service dashboards: free.
-- Sixteen log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
+- Twenty-one log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
   no separate price for them; log ingest is billed by written volume.
 - Eighteen alerts: sixteen regular ones and two multi-alerts decomposed by
   `resource_id` over three functions. With all six sub-alerts evaluated all
