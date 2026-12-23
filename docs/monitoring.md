@@ -632,8 +632,9 @@ handler и не может привести к потере заявки. Эта
 4. Перезагрузить карточку: селектор из режима кода посимвольно совпадает со
    строкой в `monitoring.config.json`, группировки нет, окно и функция — как в
    Git. Для каждой карточки сверить `project`, `cluster`, `service` и `name` итоговой
-   метрики с `metricSelector` соответствующего алерта в Git (у
-   `zvenfit_schedule_runtime_errors` после #162 — один из двух `name`). При расхождении
+   метрики с `metricSelector` соответствующего алерта в Git. У карточки
+   `zvenfit_schedule_runtime_errors_1m` — ровно `name="zvenfit_schedule_runtime_errors_1m"`,
+   в том числе после #162, когда в `metricSelector` два `name`. При расхождении
    откатить эту карточку по инструкции ниже и записать отличие в #123.
    Проверить, что запросы алертов не изменились и выполняются. Записать время сохранения.
    Консоль сохранила те же условия в другом порядке или с другими пробелами — не
@@ -1200,8 +1201,10 @@ labels, notification channels и структуру dashboard. Для агрег
 значениями (например, старое `relaxedPolicy` рядом со свежим `relaxedPolicyMode`), drift-check
 завершается с кодом `2`: оставь одно поле из свежего ответа консоли. Если поля нет, считается
 строгое применение (`false`). В Git `true` у `zvenfit_function_runtime_errors` и
-`zvenfit_schedule_runtime_errors`. У `zvenfit_schedule_runtime_errors` в снимке —
-`metricIds` с ID обоих агрегатов из запроса alert вместо `metricId`.
+`zvenfit_schedule_runtime_errors`. У `zvenfit_schedule_runtime_errors` формат
+снимка зависит от запроса alert в консоли: до включения второй ветки и после отката —
+`metricId: "zvenfit_schedule_runtime_errors_1m"` без `metricIds`, после включения —
+`metricIds` с ID обоих агрегатов без `metricId`.
 
 Поля `filters`, `sourceType` и `synthetic` берутся из Git. В старом снимке обнови их
 для тех агрегатов, которые уже переведены на новый источник в Git.
