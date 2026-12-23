@@ -446,9 +446,10 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}
 ```
 
-Один класс выбирает дополнительное условие `meta.stream_name="<класс>"`.
+Селектор уже содержит `message="site_page_view"`. Для одного класса добавляется только
+`meta.stream_name="<класс>"`, второй `message` не нужен.
 
-К селектору добавляется `message="<событие>"` или `level`; значения полей
+К селекторам заявок и расписания добавляется `message="<событие>"` или `level`; значения полей
 приложения ищутся подстрокой в `meta.json_payload`. Безопасные диагностические поля ошибки внутри payload:
 `error_type`, `error_code`, `retriable`, `upstream_status`, `stack_fingerprint`.
 Имена, телефоны, request/response body, authorization headers и секреты в
