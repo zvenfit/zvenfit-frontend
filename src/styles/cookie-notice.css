@@ -59,7 +59,8 @@ body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, sele
   outline-offset: 3px;
 }
 
-/* Let the notice scroll with the footer when it could cover active controls. */
+/* Let the notice scroll with the footer while a form error or active control needs the space. */
+.cookie-notice.has-visible-form-error,
 body:has(.w-form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
   bottom: auto;
 }
