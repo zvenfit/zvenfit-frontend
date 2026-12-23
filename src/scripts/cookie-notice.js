@@ -8,9 +8,19 @@
       document.documentElement.style.setProperty('--cookie-notice-height', notice.offsetHeight + 'px');
     });
 
+  // Tapping outside the form removes focus, but the submission error is still visible.
+  const formError = document.querySelector('#tg-send [role="alert"]');
+  const errorVisibility =
+    formError &&
+    window.IntersectionObserver &&
+    new IntersectionObserver(([entry]) => {
+      notice.classList.toggle('has-visible-form-error', entry.isIntersecting);
+    });
+
   function hide() {
     notice.hidden = true;
     resize?.disconnect();
+    errorVisibility?.disconnect();
   }
 
   function hideIfDismissed() {
@@ -34,6 +44,7 @@
 
   notice.hidden = false;
   resize?.observe(notice);
+  errorVisibility?.observe(formError);
   hideIfDismissed();
   window.addEventListener('pageshow', hideIfDismissed);
   window.addEventListener('storage', event => {
