@@ -300,7 +300,12 @@ function selectorProblems(conditions, { metricIds } = {}) {
   for (const name of names.filter(item => !logMetricsById.has(item))) {
     problems.push(`name: ${name} is not a log metric in monitoring.config.json`);
   }
-  if (metricIds && (names.length !== metricIds.length || names.some(name => !metricIds.includes(name)))) {
+  if (
+    metricIds &&
+    (names.length !== metricIds.length ||
+      new Set(names).size !== names.length ||
+      names.some(name => !metricIds.includes(name)))
+  ) {
     problems.push(`name: ${names.join('|')}, expected ${metricIds.join('|')}`);
   }
   for (const condition of conditions.filter(item => !AGGREGATE_LABELS.includes(item.label))) {
@@ -358,6 +363,12 @@ function alertProblems(alert) {
   const problems = querySelectors(alert.metricSelector).flatMap(conditions =>
     selectorProblems(conditions, { metricIds }),
   );
+  if (alert.metricIds) {
+    if (alert.metricId !== undefined) problems.push('metricId and metricIds are mutually exclusive');
+    if (ids.length < 2 || ids.length !== alert.metricIds.length) {
+      problems.push('metricIds must list at least two known log aggregates');
+    }
+  }
   for (const label of alert.decomposeBy || []) {
     for (const id of ids) {
       if (!(logMetricsById.get(id).grouping || []).includes(label)) {
@@ -521,12 +532,17 @@ test('alerts over log aggregates read their own aggregate and filter only by lab
   // An alert over two aggregates (#124): its query must read exactly the aggregates in metricIds.
   const schedule = config.alerts.find(item => item.id === 'zvenfit_schedule_runtime_errors');
   assert.deepEqual(alertProblems(schedule), []);
+  const [first, second] = schedule.metricIds;
+  assert.deepEqual(alertProblems({ ...schedule, metricIds: [second, first] }), []);
   for (const metricSelector of [
+    schedule.metricSelector.replace(second, first),
     schedule.metricSelector.replace('|zvenfit_schedule_error_fields_1m', ''),
     schedule.metricSelector.replace('zvenfit_schedule_error_fields_1m', 'zvenfit_schedule_client_cancellations_5m'),
   ]) {
     assert.notDeepEqual(alertProblems({ ...schedule, metricSelector }), [], metricSelector);
   }
+  assert.notDeepEqual(alertProblems({ ...schedule, metricIds: [first, second, 'unknown'] }), []);
+  assert.notDeepEqual(alertProblems({ ...schedule, metricId: first }), []);
   assert.notDeepEqual(alertProblems({ ...schedule, decomposeBy: ['resource_id'] }), []);
 });
 
