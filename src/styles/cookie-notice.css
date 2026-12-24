@@ -1,0 +1,66 @@
+body {
+  --cookie-notice-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.cookie-notice {
+  position: sticky;
+  bottom: var(--cookie-notice-bottom);
+  z-index: 99;
+  width: min(100%, 35rem);
+  margin: 1rem auto var(--cookie-notice-bottom);
+  box-sizing: border-box;
+  padding: 1rem;
+  border: 1px solid #646464;
+  border-radius: 0.75rem;
+  background: #232323;
+  color: #fff;
+  font: 400 1rem/1.45 Roboto, Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+/* Keep controls above the sticky notice when the browser scrolls them into view. */
+body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, select, textarea, [role='button']):not([data-cookie-dismiss]) {
+  scroll-margin-bottom: min(50vh, calc(var(--cookie-notice-height, 0px) + var(--cookie-notice-bottom)));
+}
+
+.cookie-notice[hidden] {
+  display: none;
+}
+
+.cookie-notice p {
+  margin: 0 0 0.75rem;
+  /* Scroll only the text at large font sizes so the dismiss button stays reachable. */
+  max-height: calc(100vh / 3);
+  max-height: calc(100dvh / 3);
+  overflow-y: auto;
+}
+
+.cookie-notice [role='link'] {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.cookie-notice button {
+  width: 100%;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  padding: 0.5em;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: #f2f2f2;
+  color: #202020;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cookie-notice button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Let the notice scroll with the footer while a form error or active control needs the space. */
+.cookie-notice.has-visible-form-error,
+body:has(.w-form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
+  bottom: auto;
+}
