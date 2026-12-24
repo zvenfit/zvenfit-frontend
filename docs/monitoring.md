@@ -57,7 +57,7 @@ Top.Mail.Ru. Она отвечает на эксплуатационные во�
 
 На каждой HTML-странице build добавляет небольшой beacon. Он отправляет один
 POST в stateless-функцию `zvenfit-site-traffic`, а функция пишет structured
-event `site_page_view` в Cloud Logging. Monium считает page views прямо из этих
+event `site_page_view` в логи Monium. Monium считает page views прямо из этих
 логов и делит их на четыре взаимоисключающих класса:
 
 - `browser_like` — обычный browser-like User-Agent без признаков автоматизации;
@@ -76,7 +76,9 @@ event `site_page_view` в Cloud Logging. Monium считает page views пря
 | Metric | Что считается |
 | --- | --- |
 | `edge.requests` | Все CDN-запросы, включая HTML, assets и роботов |
-| `zvenfit_site_page_views_by_class_5m` | Валидные browser beacon events по `traffic_class`; taxonomy сохраняет приложение, компонент и функцию |
+| `zvenfit_site_page_views_5m` | Записанные в лог события `site_page_view`, включая smoke |
+| `zvenfit_site_page_views_<класс>_5m` | Те же записанные события одного класса: `browser_like`, `known_bot`, `synthetic`, `unknown` |
+| `zvenfit_site_page_views_by_class_5m` | Прежняя метрика, пуста; удаляется после приёмки [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) |
 | `edge.requests_status` | Встроенная разбивка CDN по HTTP status |
 | `edge.requests_cache_status` | Встроенная разбивка CDN по cache status |
 | `edge.bytes_sent` | Встроенная скорость отдачи CDN |
@@ -94,11 +96,11 @@ edge.request_time_seconds{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
 
 Access-like event сохраняет IP, полный User-Agent, полный URL с query,
 referrer, `page_view_id` и признак `webdriver`. Это осознанный диагностический
-лог с общей retention Cloud Logging 14 дней. Сырые поля нельзя добавлять в labels
-метрики: grouping ограничен `traffic_class` и фиксированной taxonomy
-`application` / `service` / `resource_id` — четыре штатных production-ряда.
-`host` и нормализованный `page` остаются полями лога: произвольные хосты и 404
-пути сделали бы их небезопасными высококардинальными labels.
+лог: в логах Monium он хранится 31 день (14 дней — retention Cloud Logging).
+Сырые поля нельзя добавлять в labels метрики: у счётчиков просмотров нет
+группировки, класс задаёт селектор. `host` и нормализованный `page` остаются
+полями лога: произвольные хосты и 404 пути сделали бы их небезопасными
+высококардинальными labels.
 
 Отдельного client state нет: функция не использует HMAC, Lockbox, YDB, Object
 Storage, cookies или session timeout. `page_view_id` нужен только для поиска
@@ -108,7 +110,7 @@ Storage, cookies или session timeout. `page_view_id` нужен только 
 [`site-traffic-analytics.md`](site-traffic-analytics.md). Карточка freshness
 не используется: пользовательский dashboard Monium не встраивает raw-log строки,
 а последнее значение bucket не является временем события. Точный timestamp
-последнего `site_page_view` смотри в Cloud Logging.
+последнего `site_page_view` смотри в логах Monium.
 
 ## События приложения
 
@@ -237,12 +239,38 @@ production-функции расписания в `resource_id`. Тот же с�
 по полному селектору за весь срок хранения (шаг 2) записать отдельной строкой со своим
 окном: с числом вызовов он не сравнивается.
 
-Вызовы — сумма за окно в Monium (`functions_started` по `version_id`, прореживание
-«Сумма» или «Без прореживания», до 7 суток; форму селектора сверить в превью,
-[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)): при прореживании по
-умолчанию точки усредняются и одиночный вызов теряется. Не по START/END/REPORT: у
-части вызовов этих строк нет
+Вызовы — по исходным точкам `functions_started` в Monium (по `version_id`,
+«Без прореживания», окно до 7 суток; форму селектора сверить в превью,
+[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)). Не сумма точек:
+значение за минуту M пишется дважды — в `:00` и `:30` минуты M+1
+([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7778492261)),
+поэтому прореживание «Сумма» и простая сумма считают один запуск дважды, а при
+прореживании по умолчанию точки усредняются и одиночный вызов теряется. Не по
+START/END/REPORT: у части вызовов этих строк нет
 ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)).
+
+Подсчёт по каждой версии:
+
+- считаются только полные минуты внутри окна, и за те же минуты сверяются смоук и
+  ошибки. Пример: окно с 12:56:45 до 12:59:15 — минуты 12:57 и 12:58; вызовы в
+  12:56:05 и 12:56:55 попадают в одну минуту 12:56, а в окно входит только второй,
+  поэтому эта минута не считается. Неполные минуты на краях записать отдельно. Не
+  осталось ни одной полной минуты — записать это ограничением проверки;
+- выписать время и значение каждой точки за эти минуты до `:30` первой минуты после
+  них включительно (в примере — до 12:59:30): точки в `:00` и `:30` этой минуты
+  относятся к последней из этих минут, а пара в первой из них — к минуте перед ними
+  (её не считать; в примере — пара в 12:57, она за 12:56);
+- пара `:00` и `:30` одной минуты с равными значениями — подтверждённое повторение,
+  значение минуты учитывается один раз;
+- пара с разными значениями или одна точка без пары — записать наблюдаемые точки;
+  число вызовов за эту минуту неизвестно: по этим наблюдениям нельзя установить ни
+  какая точка верна, ни достоверные границы числа запусков;
+- исходных точек за окно нет (только прореженные) — число вызовов неизвестно,
+  записать это границей проверки.
+
+Сумма ниже — это сумма значений по минутам после такого подсчёта. Если хотя бы у
+одной минуты число вызовов неизвестно, число естественных вызовов за окно тоже
+неизвестно: записать точки и причину.
 
 Из суммы вычитаются только подтверждённые служебные вызовы; интервал со смоуком
 целиком не отбрасывается — в нём может быть и запрос посетителя. Шаг «Environment
@@ -272,9 +300,15 @@ smoke test» запускает смоук до 6 раз
 
 Если ряд `functions_started` недоступен или за окно нет ни одной числовой точки,
 запиши «число естественных вызовов неизвестно» и причину, даже если служебных
-вызовов не было. Так же поступи, если сумма меньше числа подтверждённых служебных
-вызовов или у подтверждённого вызова нет точки
+вызовов не было. Так же поступи, если у какой-либо минуты число вызовов неизвестно,
+сумма меньше числа подтверждённых служебных вызовов или у подтверждённого вызова нет
+точки
 ([пример в #122](https://github.com/zvenfit/zvenfit-frontend/issues/122#issuecomment-7384906415)).
+Так же поступи, если хотя бы за одну из полных минут окна метрика показала меньше
+запусков, чем в эту минуту было подтверждённых служебных вызовов: метрика потеряла
+запуск, и какой именно — неизвестно. Пример: в 12:57 смоук дважды вызвал API
+расписания, в 12:58 расписание открыл посетитель, а метрика показала по 1 запуску в
+обе минуты — сумма за окно `2 − 2 = 0` скрыла бы вызов посетителя.
 
 В остальных случаях рассчитай число естественных вызовов за окно.
 
@@ -283,12 +317,13 @@ smoke test» запускает смоук до 6 раз
   но не ниже 0, до «сумма − подтверждённые» и причину неопределённости. Можно выбрать другое окно.
 
 «Естественных вызовов 0» — только при сумме, равной подтверждённым служебным, без
-неизвестных и когда у каждого подтверждённого вызова есть точка. Это ноль по метрике
-платформы: она уже теряла известные вызовы, поэтому отсутствие вызовов посетителей им
-не доказано.
+неизвестных, когда у каждого подтверждённого вызова есть пара точек с равными
+значениями и ни в одной минуте значение не меньше её подтверждённых служебных вызовов.
+Это ноль по метрике платформы: она уже теряла известные вызовы, поэтому отсутствие
+вызовов посетителей им не доказано.
 
-Ошибки — полный селектор из шага 2 и точки агрегата из шага 3 за то же окно. Вызовы
-были, источник проверен, ошибок нет — так и записать. Вызовов не было, их число
+Ошибки — полный селектор из шага 2 и точки агрегата из шага 3 за те же полные минуты.
+Вызовы были, источник проверен, ошибок нет — так и записать. Вызовов не было, их число
 неизвестно или источник недоступен — записать это и границу проверки (обработка
 ошибок в production не наблюдалась, приёмка — по стенду): иначе «записей нет» не
 отличает здоровый период от периода без трафика.
@@ -612,11 +647,12 @@ handler и не может привести к потере заявки. Эта
    проверить ещё раз через 30 мин (агрегат пересчитывает поздние логи за 30 мин);
    точки нет и тогда — записать в #123 время строки: сигнал не подтверждён. Строк
    нет — записать окно от сохранения до
-   проверки и число естественных вызовов за него: сумма `functions_started` по
-   `version_id` (прореживание «Сумма» или «Без прореживания»; не по
+   проверки, полные минуты внутри него и число естественных вызовов за эти минуты:
+   число запусков по
+   `functions_started` по `version_id` (исходные точки, «Без прореживания»; пару
+   точек в `:00` и `:30` одной минуты с одним значением считать один раз; не по
    START/END/REPORT) минус только подтверждённые служебные вызовы — порядок подсчёта
-   как в приёмке #122 (раздел 3,
-   [PR #146](https://github.com/zvenfit/zvenfit-frontend/pull/146)); при неизвестных — диапазон или граница наблюдения,
+   как в приёмке #122 ([раздел 3](#3-fitbase-errors)); при неизвестных — диапазон или граница наблюдения,
    а не ноль (в ряду вызовов `started_per_second` бывали пропуски,
    [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120#issuecomment-7517529549))
    и что срабатывание в production не наблюдалось: при
@@ -635,8 +671,53 @@ handler и не может привести к потере заявки. Эта
 `session_acquire_*`, `session_create_*`. Значения заявки, параметры и текст SQL
 в эти события не попадают.
 
+### 12. Site page views
+
+- Window: 5 minutes, `count`, без группировки
+- Paging alert: none
+
+`zvenfit_site_page_views_5m` — все записи `site_page_view`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}
+```
+
+`zvenfit_site_page_views_browser_like_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="browser_like"}
+```
+
+`zvenfit_site_page_views_known_bot_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="known_bot"}
+```
+
+`zvenfit_site_page_views_synthetic_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="synthetic"}
+```
+
+`zvenfit_site_page_views_unknown_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="unknown"}
+```
+
+Функция пишет класс в поле `stream_name`, Monium хранит его в `meta.stream_name`.
+Сравнение точное. На staging-функции `site-traffic` 23.12.2026 оно проверено в поиске и
+в счётчиках четырёх классов.
+Настройка и сверка — в [`site-traffic-analytics.md`](site-traffic-analytics.md#счётчики-в-monium).
+
+Если функцию `zvenfit-site-traffic` пересоздадут, её ID изменится и счётчики молча опустеют:
+обнови `resource_id` в консоли, `scripts/monitoring.config.json`, тесте `monitoring-config.test.cjs`,
+здесь и в [`monitoring-operations.md`](monitoring-operations.md).
+
 Агрегаты `zvenfit_retry_worker_log_heartbeat_v2_1m`, `zvenfit_fitbase_errors_5m`,
-`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`
+`zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_client_cancellations_5m`
+и пять счётчиков [просмотров](#12-site-page-views)
 читают логи из `service="__serverless-functions__"`. Для остальных агрегатов
 источник — `service="default"`. Все агрегаты записывают результат в
 `service="logging_aggregates"`. Текущий шард использует метку `name` для ID,
@@ -1147,8 +1228,9 @@ npm run check:monitoring-drift -- --snapshot /path/to/monium-live.json
 порядок коллекций и сравнивает операционные поля: имена, selectors, thresholds,
 labels, notification channels и структуру dashboard. Для агрегатов по записям
 функций в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`,
-`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m` и
-`zvenfit_schedule_client_cancellations_5m`) в снимке указывай
+`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
+`zvenfit_schedule_client_cancellations_5m` и пять счётчиков
+[просмотров](#12-site-page-views)) в снимке указывай
 `sourceType: "serverless-functions-log"`. Переноси `selector` и `grouping` дословно
 из текущей карточки в консоли. Порядок меток в селекторе важен. Если в карточке
 нет группировки, укажи `[]`. Если поменяли только селектор, drift-check должен
@@ -1276,7 +1358,7 @@ Sessions пока не считаются. Cache/status/bytes/latency
 ## Cost estimate
 
 - Automatic Yandex Cloud metrics and service dashboards: free.
-- Sixteen log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
+- Twenty-one log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
   no separate price for them; log ingest is billed by written volume.
 - Eighteen alerts: sixteen regular ones and two multi-alerts decomposed by
   `resource_id` over three functions. With all six sub-alerts evaluated all

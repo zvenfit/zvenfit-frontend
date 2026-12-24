@@ -129,7 +129,7 @@ Monium может перегенерировать внутренние UUID э�
 `scripts/monitoring.dashboard.json`, число alerts (сейчас 18) в
 `scripts/__tests__/monitoring-config.test.cjs` и `scripts/__tests__/monitoring-drift.test.cjs`,
 а для alert на log aggregate — ещё список log-alerts в `monitoring-config.test.cjs` и
-число `logMetrics` (сейчас 16) в `monitoring-drift.test.cjs`. В [`monitoring.md`](monitoring.md)
+число `logMetrics` (сейчас 21) в `monitoring-drift.test.cjs`. В [`monitoring.md`](monitoring.md)
 там же — строка таблицы [Alerts](monitoring.md#alerts), «Создай … алертов» и Cost estimate.
 Панель правят, когда alert
 уже создан в Monium с ID `<project>_<alert id>`, иначе плитки не будет. Ветку сливают после
@@ -459,10 +459,11 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 `resource_id` (облачный ID функции, а не имя из таблицы Taxonomy). Имя события
 приходит в `message`. Селекторы ниже — production-функций.
 
-В [конфигурации мониторинга](../scripts/monitoring.config.json) четыре агрегата читают
+В [конфигурации мониторинга](../scripts/monitoring.config.json) девять агрегатов читают
 `__serverless-functions__`: `zvenfit_retry_worker_log_heartbeat_v2_1m`,
-`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m` и
-`zvenfit_schedule_client_cancellations_5m`. Остальные метрики по логам пока читают
+`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
+`zvenfit_schedule_client_cancellations_5m` и пять счётчиков
+[просмотров](monitoring.md#12-site-page-views). Остальные метрики по логам пока читают
 `service="default"` и фильтруют по `meta.*`. За проверенный период в этом источнике
 нет записей. Селекторы ниже предназначены для ручного поиска. Порядок обновления
 агрегатов описан в [monitoring.md](monitoring.md).
@@ -486,12 +487,17 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="user"}
 ```
 
-Технический трафик сайта: тот же селектор с `resource_id` production-функции
-`zvenfit-site-traffic` (консоль: Cloud Functions → `zvenfit-site-traffic` →
-Обзор); в документации ID этой функции нет.
+Технический трафик сайта (production):
 
-К селектору добавляется `message="<событие>"` или `level`; значения полей
-приложения ищутся подстрокой в `meta.json_payload`. Безопасные диагностические поля ошибки внутри payload:
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}
+```
+
+Селектор уже содержит `message="site_page_view"`. Для одного класса добавляется только
+`meta.stream_name="<класс>"`, второй `message` не нужен.
+
+К селекторам заявок и расписания с `source="user"` добавляется `message="<событие>"` или
+`level`; значения полей приложения ищутся подстрокой в `meta.json_payload`. Безопасные диагностические поля ошибки внутри payload:
 `error_type`, `error_code`, `retriable`, `upstream_status`, `stack_fingerprint`.
 Имена, телефоны, request/response body, authorization headers и секреты в
 application logs не записываются. 30.11.2026 запрос с подстрокой
@@ -853,7 +859,8 @@ driver по каждому таймауту не обоснованы собра
    прошлые вызовы): каталог и ID верны. Ни одной строки — сверить `project` и
    `resource_id`: с неверным селектором пустой результат пп. 4–6 ничего не доказывает.
 3. Вызовы — командой из п. 4 выше с добавленным `--max-time`, по одному на
-   отдельное 5-минутное окно, не позже чем за минуту до его конца:
+   отдельное 5-минутное окно по сетке МСК (`[12:00, 12:05)`, `[12:05, 12:10)` и так
+   далее), не позже чем за минуту до его конца:
    `stand-timeout`, `stand-oom`, `stand-init` с `--max-time 60`; затем отмена —
    `stand-timeout` с `--max-time 3` и `cancel` вместо `${TAG}` в именах файлов:
    клиент закрывает соединение, пока функция работает (`stand-none` отвечает
@@ -890,10 +897,23 @@ driver по каждому таймауту не обоснованы собра
    `project` и `name` на значения из п. 2. Сверить все четыре метки с итоговой
    метрикой и выполнить запрос в превью за то же окно. Записать время и значение
    каждой точки и сверить их с агрегатом. Отдельно записать `functions_errors`
-   функции стенда за то же окно (прореживание «Сумма»).
+   функции стенда по `version_id` за то же окно: исходные точки («Без прореживания»)
+   с начала окна до `:30` минуты после его конца включительно — для окна
+   `[12:00, 12:05)` с 12:00:00 по 12:05:30. Пару в 12:00 (она за 11:59) отбросить.
+   Запуск в 12:04 даёт пару в 12:05:00 и 12:05:30, нужны обе. Пару в `:00` и `:30`
+   одной минуты с одним значением считать один раз; разные значения или точка без
+   пары — как в п. 6. Окно для логов и агрегатов не
+   расширять.
 6. Строк вызова нет — сначала подтвердить, что функция вообще запускалась:
-   `functions_started` функции стенда по `version_id` этой версии за окно вызова
-   (прореживание «Сумма»). Если счётчик не подтверждает запуск, записать
+   `functions_started` функции стенда по `version_id` этой версии за окно вызова,
+   исходные точки («Без прореживания») с теми же границами чтения, что в п. 5
+   (для `[12:00, 12:05)` — с 12:00:00 по 12:05:30, пару в 12:00 отбросить). Значение
+   за минуту пишется дважды, в `:00` и `:30` следующей минуты: одиночный запуск —
+   пара по `1`: один запуск, а не два
+   ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7778492261)).
+   Разные значения в паре или точка без пары — записать точки как есть; число
+   запусков неизвестно, результат неоднозначный. Если счётчик не подтверждает
+   запуск, записать
    «запуск не подтверждён» и ошибку `curl`, если она была. Если в этом окне
    был ровно один запуск и других запросов к версии не было, считать запуск
    подтверждённым независимо от исхода `curl`. При неоднозначном результате
