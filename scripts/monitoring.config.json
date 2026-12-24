@@ -341,6 +341,56 @@
       "window": "5m",
       "grouping": ["meta.traffic_class", "meta.application", "meta.service", "resource_id"],
       "synthetic": false
+    },
+    {
+      "id": "zvenfit_site_page_views_5m",
+      "events": ["site_page_view"],
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", source=\"user\", message=\"site_page_view\", resource_id=\"d4e78qoqhjlgnpo9l5d8\"}",
+      "aggregation": "count",
+      "window": "5m",
+      "grouping": [],
+      "synthetic": false
+    },
+    {
+      "id": "zvenfit_site_page_views_browser_like_5m",
+      "events": ["site_page_view"],
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", source=\"user\", message=\"site_page_view\", resource_id=\"d4e78qoqhjlgnpo9l5d8\", meta.stream_name=\"browser_like\"}",
+      "aggregation": "count",
+      "window": "5m",
+      "grouping": [],
+      "synthetic": false
+    },
+    {
+      "id": "zvenfit_site_page_views_known_bot_5m",
+      "events": ["site_page_view"],
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", source=\"user\", message=\"site_page_view\", resource_id=\"d4e78qoqhjlgnpo9l5d8\", meta.stream_name=\"known_bot\"}",
+      "aggregation": "count",
+      "window": "5m",
+      "grouping": [],
+      "synthetic": false
+    },
+    {
+      "id": "zvenfit_site_page_views_synthetic_5m",
+      "events": ["site_page_view"],
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", source=\"user\", message=\"site_page_view\", resource_id=\"d4e78qoqhjlgnpo9l5d8\", meta.stream_name=\"synthetic\"}",
+      "aggregation": "count",
+      "window": "5m",
+      "grouping": [],
+      "synthetic": false
+    },
+    {
+      "id": "zvenfit_site_page_views_unknown_5m",
+      "events": ["site_page_view"],
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", source=\"user\", message=\"site_page_view\", resource_id=\"d4e78qoqhjlgnpo9l5d8\", meta.stream_name=\"unknown\"}",
+      "aggregation": "count",
+      "window": "5m",
+      "grouping": [],
+      "synthetic": false
     }
   ],
   "alerts": [

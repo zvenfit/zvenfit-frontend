@@ -10,8 +10,8 @@ User-Agent и `webdriver` можно подделать.
 HTML page
   → traffic-beacon.js
   → POST site-traffic Cloud Function
-  → structured site_page_view in Cloud Logging
-  → zvenfit_site_page_views_by_class_5m log metric
+  → structured site_page_view in Monium Logs
+  → zvenfit_site_page_views_*_5m log metrics
   → Monium dashboard
 ```
 
@@ -41,17 +41,18 @@ beacon events нельзя трактовать как bots: edge также с�
 
 Каждый `site_page_view` содержит:
 
-- `traffic_class`, `host`, нормализованный `page`;
+- `traffic_class` и то же значение в `stream_name`, `host`, нормализованный `page`;
 - полный `url` вместе с query и полный `referrer`;
 - IP и полный User-Agent;
 - случайный `page_view_id`, `webdriver` и function `request_id`.
 
-Retention общей Cloud Logging group — 14 дней (было 3 дня; увеличено 18 сентября
+Записи `site_page_view` вместе с IP, User-Agent и полным URL хранятся в логах
+Monium 31 день
+([согласовано в #121](https://github.com/zvenfit/zvenfit-frontend/issues/121#issuecomment-7833385004)).
+14 дней — retention общей Cloud Logging group (было 3 дня; увеличено 18 сентября
 2026, см. [monitoring-operations](monitoring-operations.md#увеличение-срока-хранения-для-двухнедельных-разборов)).
-Столько же хранятся IP, User-Agent и полный URL из page view. В labels метрики разрешены только
-`traffic_class` и `host`, то есть не больше 12 штатных рядов. `page` тоже
-остаётся только в логах: произвольные 404 URL сделали бы его высококардинальной
-label. IP, URL, referrer, User-Agent и IDs тем более нельзя добавлять в grouping.
+У счётчиков нет группировки: `host`, `page`, IP, URL, referrer, User-Agent и IDs
+остаются только в логах и не становятся labels метрик.
 
 Beacon не подключается к `404.html`, поэтому сканирование произвольных URL и
 опечатки не становятся page views. Referrer сохраняется полностью для HTTP(S);
@@ -62,34 +63,79 @@ Persistent state отсутствует. Нет cookies, sessionization, HMAC, L
 Object Storage и отдельного lifecycle. Повторный `page_view_id` можно увидеть
 при ручном расследовании, но функция намеренно не делает дедупликацию.
 
-## Log-based metric Monium
+## Счётчики в Monium
 
-Создай в Monium одну метрику по desired state из
-`scripts/monitoring.config.json`:
+Пять счётчиков по логам функции, `count`, окно 5 минут, без группировки
+([решение в #121](https://github.com/zvenfit/zvenfit-frontend/issues/121#issuecomment-7799896875)):
 
-- ID: `zvenfit_site_page_views_by_class_5m`;
-- source: production logs с `meta.application="zvenfit-frontend"`,
-  `meta.environment="production"`, `meta.service="zvenfit-site-traffic"`;
-- filter/event: `meta.event="site_page_view"`, `meta.traffic_class="*"`,
-  `host="*"`, `resource_id="*"`; existence-фильтры для полей группировки обязательны в
-  Preview-конструкторе Monium;
-- aggregation: count, window 5 minutes;
-- grouping: `meta.traffic_class`, `meta.application`, `meta.service`,
-  `resource_id`. `host` остаётся полем raw log и не становится metric label.
+| ID                                        | Что считает                 |
+| ----------------------------------------- | --------------------------- |
+| `zvenfit_site_page_views_5m`              | Все записи `site_page_view` |
+| `zvenfit_site_page_views_browser_like_5m` | Класс `browser_like`        |
+| `zvenfit_site_page_views_known_bot_5m`    | Класс `known_bot`           |
+| `zvenfit_site_page_views_synthetic_5m`    | Класс `synthetic`           |
+| `zvenfit_site_page_views_unknown_5m`      | Класс `unknown`             |
+
+Селекторы — в [`monitoring.md`](monitoring.md#12-site-page-views) и
+`scripts/monitoring.config.json`. Класс выбирается точным сравнением
+`meta.stream_name="<класс>"`. Функция пишет его в поле `stream_name`, и Monium
+хранит это поле отдельно от `meta.json_payload`
+([проверка 22.12.2026](https://github.com/zvenfit/zvenfit-frontend/issues/121#issuecomment-7949315969)). Поэтому текст с именем класса в
+User-Agent, URL, referrer или `page_view_id` в чужой счётчик не попадает
+(проверено 23.12.2026 на staging-функции `site-traffic`).
+`traffic_class` остаётся в записи для разбора вручную.
+
+### Порядок настройки
+
+1. Выпустить функцию с полем `stream_name`. У записей прежних версий его нет: общий
+   счётчик их считает, счётчики классов — нет.
+2. В поиске логов Monium выполнить общий селектор и четыре селектора классов за одно
+   окно после выпуска. В окне должна быть запись `synthetic` от smoke релиза. Число
+   записей по общему селектору равно сумме по классам. Если нет, счётчики не создавать,
+   записать в #121.
+3. Создать пять счётчиков: селектор из [`monitoring.md`](monitoring.md#12-site-page-views)
+   (в JSON кавычки экранированы, такая строка в консоли не подойдёт), `count`,
+   окно 5 минут, группировка пустая, сервис итоговой метрики — `logging_aggregates`.
+4. Перезагрузить каждую карточку и сверить её с Git целиком: ID, селектор, `count`, окно,
+   группировку и сервис итоговой метрики `logging_aggregates`.
+5. Приёмка в production — по первым полным 24 часам: от ближайшей границы пятиминутки после
+   сохранения всех пяти карточек. После конца окна подождать ещё 30 минут на пересчёт.
+   Записать в #121 границы окна по МСК и три числа за этот период:
+   - количество записей в логах по общему селектору;
+   - сумму точек общего счётчика;
+   - сумму точек четырёх классов.
+
+   Все три числа совпадают, и в окне есть реальный трафик. Пустое окно или только smoke
+   для приёмки не подходят. Числа не совпали — приёмка не пройдена, расхождение записать
+   в #121. Записи считать по частям, где их меньше 100: длиннее список
+   обрезается ([пример](https://github.com/zvenfit/zvenfit-frontend/issues/121#issuecomment-7833524114)).
+
+Как читать: нет точки — обычно за окно не было записей этого класса. Счётчик может и
+потерять точки
+([пример в #121](https://github.com/zvenfit/zvenfit-frontend/issues/121#issuecomment-7949315969)),
+при сомнении сверь с поиском логов. Агрегат может
+пересчитать [последние 30 минут](https://yandex.cloud/ru/docs/monium/logs/aggregates),
+свежие окна сверяй позже.
+
+Прежняя метрика `zvenfit_site_page_views_by_class_5m` читает `service="default"`,
+`meta.service` и `meta.traffic_class`, которых у записей нет, и остаётся пустой.
+Новые графики по ней не добавляй. Её читают графики просмотров на текущей панели: их
+перевод на новые счётчики и удаление прежней метрики — отдельные шаги
+[#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) после приёмки.
+
+## Графики
 
 На dashboard добавь:
 
-1. график **Просмотры страниц за 5 минут** с запросом
-   `series_sum({..., name="zvenfit_site_page_views_by_class_5m"})`;
-2. stacked bars page views по `traffic_class`, включая долю `known_bot` и
-   `synthetic`;
-3. при ручном разборе — top `meta.page` непосредственно в трёхдневных логах,
-   не как metric label;
-4. рядом встроенные `edge.requests`, `edge.requests_status`,
+1. встроенные `edge.requests`, `edge.requests_status`,
    `edge.requests_cache_status`, `edge.bytes_sent` и
-   `edge.request_time_seconds` для CDN resource `bc8rubabuwzpqqp7rifz`.
-5. в общий диагностический график `functions_errors` добавь
+   `edge.request_time_seconds` для CDN resource `bc8rubabuwzpqqp7rifz`;
+2. в общий диагностический график `functions_errors` добавь
    `resource_id="zvenfit-site-traffic"`, но не создавай для аналитики paging-alert.
+
+Графики просмотров, общий и по классам, переводятся на новые счётчики после приёмки. При
+ручном разборе страницы смотри в поле `page` внутри `meta.json_payload`, не как metric
+label.
 
 Старые виджеты **Трафик: запросы по классам** и
 **Трафик: технические сессии людей** относятся к удалённой stateful-схеме
@@ -98,14 +144,16 @@ Object Storage и отдельного lifecycle. Повторный `page_view_
 Эти графики не являются paging-alert: задержка или потеря технической аналитики
 не должна попадать в критичный lead alert. Пользовательский dashboard Monium не
 поддерживает raw-log widget. Для точного времени последнего `site_page_view` используй
-Cloud Logging с тем же event selector. Добавлять ради этого отдельную timestamp-
+логи Monium с общим селектором. Добавлять ради этого отдельную timestamp-
 метрику или application state не нужно.
 
 ## Стоимость и ограничения
 
-При масштабе ZvenFit вызовы функции и объём трёхдневных логов должны помещаться
-в общие free tiers billing account. Log-derived metric с четырьмя ограниченными
-labels стоит пренебрежимо мало. Проверяй фактическое потребление в billing:
+По оценке для трёхдневного хранения вызовы функции и объём логов при масштабе
+ZvenFit помещаются в общие free tiers billing account. Для 31 дня в Monium
+отдельной оценки нет — стоимость нужно сверить с фактическим потреблением.
+Отдельной цены у метрик по логам на странице тарифов нет ([Cost estimate](monitoring.md#cost-estimate)).
+Проверяй фактическое потребление в billing:
 free tiers разделяются с другими ресурсами аккаунта.
 
 Платный CDN log export, Query и DataLens этой схеме не нужны.

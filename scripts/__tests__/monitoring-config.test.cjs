@@ -536,7 +536,17 @@ test('log metric selectors filter each label once and only by labels verified fo
   // added here once its records are found in raw logs.
   const verifiedLabels = {
     // level: system lines of the schedule function, the 25.11 cancellation found with source="system", level="ERROR" (#123).
-    'serverless-functions-log': ['project', 'cluster', 'service', 'resource_id', 'source', 'level', 'message'],
+    'serverless-functions-log': [
+      'project',
+      'cluster',
+      'service',
+      'resource_id',
+      'source',
+      'level',
+      'message',
+      // Checked in search and in a counter on staging, 22.12.2026 (#121).
+      'meta.stream_name',
+    ],
     'platform-runtime': ['project', 'cluster', 'service', 'resource_type', 'resource_id', 'level', 'message'],
   };
   const unverified = metric =>
@@ -1447,6 +1457,32 @@ test('production log source and retention are explicit', () => {
     service: 'logging_aggregates',
     idLabel: 'name',
   });
+});
+
+test('page views have one total counter and one exact counter per traffic class', () => {
+  const total = config.logMetrics.find(item => item.id === 'zvenfit_site_page_views_5m');
+  const expected = {
+    events: ['site_page_view'],
+    sourceType: 'serverless-functions-log',
+    aggregation: 'count',
+    window: '5m',
+    grouping: [],
+    synthetic: false,
+  };
+
+  assert.deepEqual(total, { id: total.id, selector: total.selector, ...expected });
+  assert.equal(
+    total.selector,
+    '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}',
+  );
+  for (const trafficClass of config.trafficAnalytics.trafficClasses) {
+    const id = `zvenfit_site_page_views_${trafficClass}_5m`;
+    assert.deepEqual(
+      config.logMetrics.find(item => item.id === id),
+      { id, selector: total.selector.replace(/\}$/, `, meta.stream_name="${trafficClass}"}`), ...expected },
+    );
+  }
+  assert.equal(config.logMetrics.filter(item => item.selector?.includes('message="site_page_view"')).length, 5);
 });
 
 test('technical traffic analytics uses a stateless page-view log and built-in edge metrics', () => {

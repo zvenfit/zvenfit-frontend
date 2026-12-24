@@ -65,11 +65,13 @@
         "groupMultiAlert": true,
         "allLabelsGrouping": false,
         "projectId": "folder__b1ge1e4iopttj79hfdfm",
+        "widgetScope": "projectId",
         "orderByStatus": "ASC",
         "orderBy": "orderByStatus",
         "manualLayout": false,
         "_manualLayout": "manualLayout"
-      }
+      },
+      "widget": "alertList"
     },
     {
       "links": [],
@@ -150,7 +152,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "b593e600-c951-41e2-836f-91194c990217"
+              "id": "fbf37ff9-7804-46fd-92f9-cad9bf3b4385"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -165,7 +167,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -248,7 +251,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "88151def-254b-4fb8-9e3a-94c90a6758e9"
+              "id": "564fd291-56dc-4640-a377-e70e3d6b1f58"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -263,7 +266,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -346,7 +350,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "08183198-6952-44b2-afe6-d7ff0b6846fe"
+              "id": "81e1c786-0382-40d6-87d3-fb4c91bf3875"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -361,7 +365,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -444,7 +449,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "532000b7-c1ac-445d-98bc-642aa4cd8071"
+              "id": "757445fe-4e14-4796-b976-edbe777588e5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -459,7 +464,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -542,7 +548,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "b0e6f0d8-ca1c-4c19-a4cf-c89df315b3ce"
+              "id": "7d79cc4c-2caa-4794-ba73-e4ead28ce0d3"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -557,7 +563,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -640,7 +647,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "44d65dae-03f9-4f6e-a4c7-177cd15c8e16"
+              "id": "1cd6c4cf-0497-49e1-88d9-c91121a1ff50"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -655,7 +662,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -738,7 +746,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "45d1c4fb-b6fe-49f2-9ebe-be274bed7306"
+              "id": "5a3e8a29-b5d6-4d29-881a-9d61a031473b"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -753,7 +761,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -844,7 +853,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "ceffb3f3-7137-417b-8131-6d052fdddf44"
+              "id": "c67d39c7-d3de-4872-8b9e-c3863f16041d"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -859,7 +868,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -956,7 +966,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "f8160822-67fc-40d1-94ed-4985af4d8ad5"
+              "id": "cac984a2-e99d-4b41-963d-e0a744cf7b95"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -971,7 +981,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1054,7 +1065,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "a84171a2-da71-4c3b-b4be-a58fa85347f9"
+              "id": "1e2d3edd-2392-45ab-94d1-04afce6d0085"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1069,7 +1080,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1152,7 +1164,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "64182714-01ec-4ea3-af9b-c537a3b3dacc"
+              "id": "0956fe87-0ada-4472-8194-1b18cdeefd9c"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1167,7 +1179,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1250,7 +1263,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "a2a9e049-bda2-44dd-9b37-6c6a4f064cec"
+              "id": "3da0cce4-a256-4892-b50f-ccc26fdd9068"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1265,7 +1278,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1348,7 +1362,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "e80f9279-0d79-440b-ae4f-891242ed8322"
+              "id": "fddf1bb9-dd1f-4fd2-9269-c6509e6479f5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1363,7 +1377,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1460,7 +1475,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "a5eb062e-b65d-4c59-b162-0a7e9cfe1ed1"
+              "id": "71262a04-2210-4c71-b263-e8ad68a53b45"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1475,7 +1490,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1558,7 +1574,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "ac1caaf1-51f9-4da9-b40b-fa5bba9cb578"
+              "id": "6d54eb4b-e593-42de-b092-7185e390c70e"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1573,7 +1589,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1646,7 +1663,8 @@
             "sortField": "VALUE",
             "showTitle": false,
             "showValue": true,
-            "showSparkline": false
+            "showSparkline": false,
+            "textAlignment": null
           },
           "hidePartialData": false,
           "barChartSettings": null,
@@ -1664,7 +1682,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "2e71ce6f-821f-4509-bf1b-bb4c82d9e1a1"
+              "id": "00d05e53-60d5-4cc4-9250-1f89d1533bb5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1679,7 +1697,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1762,7 +1781,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "246f46ad-f195-4e2d-91e7-1a0091803503"
+              "id": "3daa4c63-86aa-453f-8da8-8281a057d478"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1777,7 +1796,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1860,7 +1880,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "b1298b66-ada4-4c9d-95a6-68f7f635e776"
+              "id": "57a8877b-6b73-4b19-b7c1-c9266d5e17a5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1875,7 +1895,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1958,7 +1979,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "1f7e0bdd-0192-442f-98e2-b9c9f09fa6cb"
+              "id": "3684b650-2da3-4088-adc3-459244bc8758"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1973,7 +1994,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -2056,7 +2078,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "caeedbf3-74ec-4891-b500-02e403afc34b"
+              "id": "7ac25ce5-bfc1-409f-93b5-78f6b6853ed0"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -2071,7 +2093,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     }
