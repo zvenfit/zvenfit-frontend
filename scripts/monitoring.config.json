@@ -311,6 +311,15 @@
       "synthetic": false
     },
     {
+      "id": "zvenfit_schedule_error_fields_1m",
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", resource_id=\"d4e80noc1hjn2g8u0beq\", source=\"system\", level!=\"ERROR\", message=*\"errorType|errorMessage\"}",
+      "aggregation": "count",
+      "window": "1m",
+      "grouping": [],
+      "synthetic": false
+    },
+    {
       "id": "zvenfit_schedule_client_cancellations_5m",
       "sourceType": "serverless-functions-log",
       "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", resource_id=\"d4e80noc1hjn2g8u0beq\", source=\"system\", level=\"ERROR\", message=*\"Code: 499\"}",
@@ -473,8 +482,8 @@
     {
       "id": "zvenfit_schedule_runtime_errors",
       "displayName": "ZvenFit · Расписание: серверные ошибки",
-      "metricId": "zvenfit_schedule_runtime_errors_1m",
-      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_schedule_runtime_errors_1m\"}",
+      "metricIds": ["zvenfit_schedule_runtime_errors_1m", "zvenfit_schedule_error_fields_1m"],
+      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_schedule_runtime_errors_1m|zvenfit_schedule_error_fields_1m\"}",
       "aggregation": "max",
       "operator": ">",
       "warning": 0,
@@ -482,6 +491,7 @@
       "window": "5m",
       "delay": "3m",
       "noData": "OK",
+      "relaxedPolicy": true,
       "labels": { "application": "zvenfit-frontend", "environment": "production", "service": "zvenfit-fitbase-schedule", "resource_id": "zvenfit-fitbase-schedule" }
     },
     {
