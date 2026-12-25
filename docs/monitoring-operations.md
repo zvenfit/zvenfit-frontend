@@ -1105,8 +1105,9 @@ driver по каждому таймауту не обоснованы собра
 установленную проблему с query или session. При `ydb_read_budget_exhausted`
 общий бюджет чтения истёк: это ошибка invocation, а не успешное восстановление.
 В `sdk_error` той же записи — `error_code`, `status_code` и `phase` последней ошибки SDK.
-Если наверху `phase_source=active_trace`, бюджет израсходовало зависание этой фазы. Нет
-`sdk_error` — попытка зависла или SDK сообщил только об отмене; в записях до
+Если наверху `phase_source=active_trace`, время вышло во время этой фазы; сколько она
+длилась, видно по верхнему `failed_phase_duration_ms`. Нет `sdk_error` — попытка зависла
+или SDK сообщил только об отмене; в записях до
 [#140](https://github.com/zvenfit/zvenfit-frontend/issues/140) и при
 `phase=client_preparation` этого поля нет.
 В `telegram_delivery_retry_scheduled` поле `telegram_phase` отличает проверку
