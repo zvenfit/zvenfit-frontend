@@ -78,7 +78,7 @@ event `site_page_view` в логи Monium. Monium считает page views пр
 | `edge.requests` | Все CDN-запросы, включая HTML, assets и роботов |
 | `zvenfit_site_page_views_5m` | Записанные в лог события `site_page_view`, включая smoke |
 | `zvenfit_site_page_views_<класс>_5m` | Те же записанные события одного класса: `browser_like`, `known_bot`, `synthetic`, `unknown` |
-| `zvenfit_site_page_views_by_class_5m` | Прежняя метрика, пуста; удаляется после приёмки [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) |
+| `zvenfit_site_page_views_by_class_5m` | Прежняя метрика, пуста, графики её не читают; удаляется отдельно, [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) |
 | `edge.requests_status` | Встроенная разбивка CDN по HTTP status |
 | `edge.requests_cache_status` | Встроенная разбивка CDN по cache status |
 | `edge.bytes_sent` | Встроенная скорость отдачи CDN |
@@ -1396,10 +1396,11 @@ Sessions пока не считаются. Cache/status/bytes/latency
 оставь на встроенных `edge.*` графиках Monitoring. Маркетинговые конверсии и
 источники кампаний остаются в маркетинговых счётчиках.
 
-График **Просмотры страниц за 5 минут** использует `series_sum` для объединения
-рядов taxonomy и показывает count пятиминутного bucket. График **Просмотры
-страниц по классам трафика** сохраняет разбивку по `traffic_class`. Ни один из
-них не является paging-alert.
+График **Просмотры страниц за 5 минут** читает общий счётчик
+`zvenfit_site_page_views_5m`. График **Просмотры страниц по классам трафика** читает
+четыре счётчика классов: ряд на класс, класс виден в имени счётчика. Нет ряда — обычно
+за выбранный период не было записей этого класса. Ни один из графиков не является
+paging-alert.
 
 ## Cost estimate
 

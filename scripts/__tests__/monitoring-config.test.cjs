@@ -1501,6 +1501,25 @@ test('page views have one total counter and one exact counter per traffic class'
   assert.equal(config.logMetrics.filter(item => item.selector?.includes('message="site_page_view"')).length, 5);
 });
 
+test('page-view charts read the total counter and the four class counters, not the empty old metric', () => {
+  const target = title => {
+    const widgets = dashboardExport.widgets.filter(widget => widget.multiSourceChart?.title === title);
+    assert.equal(widgets.length, 1, title);
+    const { targets } = widgets[0].multiSourceChart;
+    assert.equal(targets.length, 1, title);
+    assert.equal(targets[0].hidden, false, title);
+    return Object.fromEntries(parseSelector(targets[0].query).map(({ label, value }) => [label, value]));
+  };
+  const output = { project: config.project, cluster: 'default', service: 'logging_aggregates' };
+
+  assert.deepEqual(target('Просмотры страниц за 5 минут'), { ...output, name: 'zvenfit_site_page_views_5m' });
+  assert.deepEqual(target('Просмотры страниц по классам трафика'), {
+    ...output,
+    name: config.trafficAnalytics.trafficClasses.map(item => `zvenfit_site_page_views_${item}_5m`).join('|'),
+  });
+  assert.ok(!dashboardExportText.includes('zvenfit_site_page_views_by_class_5m'));
+});
+
 test('technical traffic analytics uses a stateless page-view log and built-in edge metrics', () => {
   const metric = config.logMetrics.find(item => item.id === 'zvenfit_site_page_views_by_class_5m');
 
@@ -1520,9 +1539,12 @@ test('technical traffic analytics uses a stateless page-view log and built-in ed
   ]);
   assert.deepEqual(config.trafficAnalytics.measures, ['edge_requests', 'page_views']);
   assert.equal(config.trafficAnalytics.pageViewsChart.title, 'Просмотры страниц за 5 минут');
-  assert.equal(config.trafficAnalytics.pageViewsChart.source, 'zvenfit_site_page_views_by_class_5m');
-  assert.match(config.trafficAnalytics.pageViewsChart.query, /^series_sum\(/);
-  assert.match(config.trafficAnalytics.pageViewsChart.query, /name="zvenfit_site_page_views_by_class_5m"/);
+  assert.equal(config.trafficAnalytics.pageViewMetricId, 'zvenfit_site_page_views_5m');
+  assert.equal(config.trafficAnalytics.pageViewsChart.source, 'zvenfit_site_page_views_5m');
+  assert.equal(
+    config.trafficAnalytics.pageViewsChart.query,
+    `{project="${config.project}", cluster="default", service="logging_aggregates", name="zvenfit_site_page_views_5m"}`,
+  );
   assert.equal(config.trafficAnalytics.pageViewsChart.visualization, 'chart');
   assert.equal(config.trafficAnalytics.pageViewsChart.bucket, '5m');
   assert.equal(config.trafficAnalytics.pageViewsChart.pagingAlert, false);
