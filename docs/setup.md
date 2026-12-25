@@ -105,6 +105,7 @@ Environment variables:
 | `YC_GATEWAY_SERVICE_ACCOUNT_ID` | — | staging Gateway SA |
 | `YC_SWS_SECURITY_PROFILE_ID` | — | staging SWS profile |
 | `Y_MAPS_API_KEY` | browser maps key | browser maps key |
+| `YANDEX_METRIKA_ID` | ID счётчика Яндекс Метрики | — |
 | `TELEGRAM_API_FALLBACK_IPV4S` | 1–5 резервных IPv4 Bot API через запятую | — |
 
 Production secrets:
