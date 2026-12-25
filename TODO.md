@@ -92,7 +92,7 @@ Agent guide: [`AGENTS.md`](AGENTS.md)
   `package-lock.json` (два moderate, исправлено в 1.1.21 и 2.1.7). Оба —
   правка lock-файлов отдельной `chore/`-веткой; после обновления grpc
   прогнать `npm run test:lead-fn` и `test:metrics-http` в `functions/lead-intake`.
-- [ ] YDB: диагностировать границу `CreateSession` / первый ответ `AttachSession` и логировать безопасные поля предыдущей ошибки повтора при `ydb_read_budget_exhausted` — см. [разбор 28 сентября 2026](docs/monitoring-operations.md#таймауты-открытия-сессии-ydb-28-сентября-2026)
+- [ ] YDB: диагностировать границу `CreateSession` / первый ответ `AttachSession` — см. [разбор 28 сентября 2026](docs/monitoring-operations.md#таймауты-открытия-сессии-ydb-28-сентября-2026)
 
 ---
 

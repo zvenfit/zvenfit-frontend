@@ -103,15 +103,20 @@ function upstreamStatus(error: unknown): number | null {
   return Number.isInteger(candidate) && Number(candidate) >= 100 && Number(candidate) <= 599 ? Number(candidate) : null;
 }
 
+/** Raw gRPC or YDB status, without DOMException's unrelated legacy codes. */
+export function numericStatusCode(error: unknown): number | undefined {
+  return errorChain(error)
+    .filter(item => !(item instanceof DOMException && ['AbortError', 'TimeoutError'].includes(item.name)))
+    .map(item => errorRecord(item)?.code)
+    .find((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+}
+
 function errorCode(error: unknown, fallback: string): string {
   const chain = errorChain(error);
   const explicitCode = chain
     .map(item => errorRecord(item)?.code)
     .find(value => typeof value === 'string' && value.trim());
-  const numericCode = chain
-    .filter(item => !(item instanceof DOMException && ['AbortError', 'TimeoutError'].includes(item.name)))
-    .map(item => errorRecord(item)?.code)
-    .find(value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+  const numericCode = numericStatusCode(error);
   const namedError = error instanceof Error && error.name !== 'Error' ? error.name : undefined;
   const specificNamedError = namedError && !GENERIC_ERROR_NAMES.has(namedError) ? namedError : undefined;
   const cancellationName = chain.find(
@@ -120,7 +125,7 @@ function errorCode(error: unknown, fallback: string): string {
 
   return normalizeIdentifier(
     explicitCode ??
-      (typeof numericCode === 'number'
+      (numericCode !== undefined
         ? (GRPC_CODE_NAMES.get(numericCode) ?? YDB_CODE_NAMES.get(numericCode) ?? String(numericCode))
         : undefined) ??
       cancellationName?.name ??

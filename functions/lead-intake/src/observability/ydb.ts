@@ -5,6 +5,7 @@ import {
   phaseFields,
   failurePhaseFields,
   retryErrorFields,
+  sdkFailureFields,
   subscribeToDiagnostics,
   type OperationState,
   type YdbPhase,
@@ -113,6 +114,7 @@ export async function observeYdbOperation<T>(
       ...phaseFields(operation),
       ...safeErrorFields(error, { fallbackCode: 'ydb_error' }),
       ...failurePhaseFields(operation, error),
+      ...sdkFailureFields(operation, error),
     });
     throw error;
   }
