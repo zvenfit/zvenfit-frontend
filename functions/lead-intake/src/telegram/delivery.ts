@@ -1,6 +1,5 @@
 import { request as httpsRequest } from 'node:https';
 
-import { TRACKED_UTM_PARAMS } from '../lead-payload';
 import {
   invalidateTelegramRoute,
   selectTelegramRoute,
@@ -9,23 +8,12 @@ import {
   type RequestFactory,
 } from './routes';
 
-import type { ClaimedLead, UtmKey } from '../types';
+import type { ClaimedLead } from '../types';
 
 const DEFAULT_TELEGRAM_TIMEOUT_MS = 15_000;
 const MAX_TELEGRAM_TIMEOUT_MS = 25_000;
 const MAX_TELEGRAM_RESPONSE_BYTES = 64 * 1024;
 const TELEGRAM_API_HOST = 'api.telegram.org';
-
-const UTM_LABELS: Record<UtmKey, string> = {
-  utm_source: 'source',
-  utm_medium: 'medium',
-  utm_campaign: 'campaign',
-  utm_term: 'term',
-  utm_content: 'content',
-  yclid: 'yclid',
-  gclid: 'gclid',
-  fbclid: 'fbclid',
-};
 
 export function buildMessage(payload: ClaimedLead): string {
   const lines = [
@@ -38,16 +26,6 @@ export function buildMessage(payload: ClaimedLead): string {
 
   if (payload.telegramUsername) {
     lines.push(`Телеграм: ${payload.telegramUsername}`);
-  }
-
-  if (Object.keys(payload.utm).length > 0) {
-    lines.push('---', 'Маркировка:');
-    for (const key of TRACKED_UTM_PARAMS) {
-      const value = payload.utm[key];
-      if (value) {
-        lines.push(`${UTM_LABELS[key]}: ${value}`);
-      }
-    }
   }
 
   return lines.join('\n');

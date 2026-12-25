@@ -84,9 +84,9 @@ jobs:
     needs: staging
     permissions:
       contents: read
-    uses: zvenfit/zvenfit-autotests/.github/workflows/staging-smoke.yml@c938a244b5409abe22d61938fc1c0e3a9f381469
+    uses: zvenfit/zvenfit-autotests/.github/workflows/staging-smoke.yml@699f823a234cd9823b70a0029ce4d31e92d82e85
     with:
-      autotests_ref: c938a244b5409abe22d61938fc1c0e3a9f381469
+      autotests_ref: 699f823a234cd9823b70a0029ce4d31e92d82e85
     secrets:
       STAGING_BASIC_AUTH_USERNAME: ${{ secrets.STAGING_BASIC_AUTH_USERNAME }}
       STAGING_BASIC_AUTH_PASSWORD: ${{ secrets.STAGING_BASIC_AUTH_PASSWORD }}
