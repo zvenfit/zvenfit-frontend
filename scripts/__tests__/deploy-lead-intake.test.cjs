@@ -259,6 +259,12 @@ test('reusable workflow validates config before cloud deploy jobs', () => {
   assert.equal(trafficDeployJob > scheduleDeployJob, true);
   assert.equal(authorizerDeployJob > trafficDeployJob, true);
   assert.equal(siteDeployJob > authorizerDeployJob, true);
+  const quality = reusableWorkflow.slice(qualityJob, leadDeployJob);
+  assert.match(quality, /environment:\s+name: \$\{\{ inputs\.deployment_environment \}\}\s+deployment: false/);
+  assert.match(quality, /YANDEX_METRIKA_ID: .*== 'staging' && '123456' \|\| vars\.YANDEX_METRIKA_ID/);
+  assert.match(quality, /metrika_id: \$\{\{ steps\.production-build\.outputs\.metrika_id \}\}/);
+  assert.match(quality, /npm run test:build\s+echo "metrika_id=\$YANDEX_METRIKA_ID" >> "\$GITHUB_OUTPUT"/);
+  assert.match(reusableWorkflow.slice(siteDeployJob), /needs\.quality-checks\.outputs\.metrika_id/);
   assert.match(reusableWorkflow.slice(leadDeployJob, scheduleDeployJob), /needs: \[validate-config, quality-checks\]/);
   assert.match(
     reusableWorkflow.slice(scheduleDeployJob, trafficDeployJob),
@@ -270,7 +276,7 @@ test('reusable workflow validates config before cloud deploy jobs', () => {
   );
   assert.match(
     reusableWorkflow.slice(siteDeployJob),
-    /needs: \[validate-config, deploy-function, deploy-schedule-function, deploy-traffic-function, deploy-authorizer\]/,
+    /needs: \[validate-config, quality-checks, deploy-function, deploy-schedule-function, deploy-traffic-function, deploy-authorizer\]/,
   );
 });
 

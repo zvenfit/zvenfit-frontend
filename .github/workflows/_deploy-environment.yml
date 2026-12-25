@@ -104,6 +104,11 @@ jobs:
   quality-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: ${{ inputs.deployment_environment }}
+      deployment: false
+    outputs:
+      metrika_id: ${{ steps.production-build.outputs.metrika_id }}
 
     steps:
       - name: Checkout repository
@@ -142,13 +147,17 @@ jobs:
           npm run test:site-traffic
 
       - name: Verify static production-like build
+        id: production-build
         env:
           LEAD_API_URL: https://example.invalid/lead
           SCHEDULE_API_URL: https://example.invalid/schedule
           TRAFFIC_API_URL: https://example.invalid/traffic
-          YANDEX_METRIKA_ID: '123456'
+          YANDEX_METRIKA_ID: ${{ inputs.deployment_environment == 'staging' && '123456' || vars.YANDEX_METRIKA_ID }}
           ASSET_VERSION: ci-${{ github.run_number }}
-        run: npm run test:build
+        run: |
+          : "${YANDEX_METRIKA_ID:?Set YANDEX_METRIKA_ID in the production GitHub Environment}"
+          npm run test:build
+          echo "metrika_id=$YANDEX_METRIKA_ID" >> "$GITHUB_OUTPUT"
 
       - name: Verify protected staging build
         run: npm run test:build:staging
@@ -481,12 +490,12 @@ jobs:
           echo "id=${ID}" >> $GITHUB_OUTPUT
 
   deploy-site:
-    needs: [validate-config, deploy-function, deploy-schedule-function, deploy-traffic-function, deploy-authorizer]
+    needs: [validate-config, quality-checks, deploy-function, deploy-schedule-function, deploy-traffic-function, deploy-authorizer]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.deployment_environment }}
     env:
-      YANDEX_METRIKA_ID: ${{ inputs.deployment_environment == 'production' && vars.YANDEX_METRIKA_ID || '' }}
+      YANDEX_METRIKA_ID: ${{ inputs.deployment_environment == 'production' && needs.quality-checks.outputs.metrika_id || '' }}
     permissions:
       contents: read
       id-token: write
@@ -524,10 +533,6 @@ jobs:
           fi
           if [ -z "$TRAFFIC_API_URL" ]; then
             echo "ERROR: TRAFFIC_API_URL is empty — deploy-traffic-function output was not passed" >&2
-            exit 1
-          fi
-          if [ "$NODE_ENV" = production ] && [ -z "$YANDEX_METRIKA_ID" ]; then
-            echo "ERROR: Set YANDEX_METRIKA_ID in the production GitHub Environment" >&2
             exit 1
           fi
           echo "Building environment: $NODE_ENV"
