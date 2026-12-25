@@ -1606,7 +1606,7 @@
         "targets": [
           {
             "dataSourceId": "474294b5-603d-4d2e-88dd-e0c74ee9305b",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_by_class_5m\"}",
+            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_5m\"}",
             "textMode": true,
             "hidden": false,
             "name": "A",
@@ -1714,7 +1714,7 @@
         "targets": [
           {
             "dataSourceId": "474294b5-603d-4d2e-88dd-e0c74ee9305b",
-            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"logging_aggregates\", cluster = \"default\", name = \"zvenfit_site_page_views_by_class_5m\"}",
+            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"logging_aggregates\", cluster = \"default\", name = \"zvenfit_site_page_views_browser_like_5m|zvenfit_site_page_views_known_bot_5m|zvenfit_site_page_views_synthetic_5m|zvenfit_site_page_views_unknown_5m\"}",
             "textMode": false,
             "hidden": false,
             "name": "A",

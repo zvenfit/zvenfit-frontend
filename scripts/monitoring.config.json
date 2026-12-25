@@ -32,11 +32,11 @@
       "unknown"
     ],
     "measures": ["edge_requests", "page_views"],
-    "pageViewMetricId": "zvenfit_site_page_views_by_class_5m",
+    "pageViewMetricId": "zvenfit_site_page_views_5m",
     "pageViewsChart": {
       "title": "Просмотры страниц за 5 минут",
-      "source": "zvenfit_site_page_views_by_class_5m",
-      "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_site_page_views_by_class_5m\"})",
+      "source": "zvenfit_site_page_views_5m",
+      "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_site_page_views_5m\"}",
       "visualization": "chart",
       "bucket": "5m",
       "pagingAlert": false
