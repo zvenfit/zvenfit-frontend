@@ -30,7 +30,7 @@ function mount(kind, fetchResult = async () => response(), dataLayer) {
   const fields = Object.fromEntries(
     ['name', 'phone', 'service', 'telegram_username', 'website', 'company_website'].map(name => [
       `[name="${name}"]`,
-      node(['website', 'company_website'].includes(name) ? '' : name === 'service' ? 'Phone' : 'synthetic-test-value'),
+      node(['website', 'company_website'].includes(name) ? '' : name === 'service' ? 'Позвонить' : 'synthetic-test-value'),
     ]),
   );
   const button = node('Отправить');
