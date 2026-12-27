@@ -59,6 +59,7 @@ jobs:
           LEAD_API_URL: https://example.invalid/lead
           SCHEDULE_API_URL: https://example.invalid/schedule
           TRAFFIC_API_URL: https://example.invalid/traffic
+          YANDEX_METRIKA_ID: '123456'
           ASSET_VERSION: ci-${{ github.sha }}
         run: npm run test:build
 

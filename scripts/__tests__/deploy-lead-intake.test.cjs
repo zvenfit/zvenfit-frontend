@@ -259,6 +259,9 @@ test('reusable workflow validates config before cloud deploy jobs', () => {
   assert.equal(trafficDeployJob > scheduleDeployJob, true);
   assert.equal(authorizerDeployJob > trafficDeployJob, true);
   assert.equal(siteDeployJob > authorizerDeployJob, true);
+  // The production build checks the actual counter. Keep the workflow contract about its source and consumer.
+  assert.ok(reusableWorkflow.slice(qualityJob, leadDeployJob).includes('vars.YANDEX_METRIKA_ID'));
+  assert.ok(reusableWorkflow.slice(siteDeployJob).includes('needs.quality-checks.outputs.metrika_id'));
   assert.match(reusableWorkflow.slice(leadDeployJob, scheduleDeployJob), /needs: \[validate-config, quality-checks\]/);
   assert.match(
     reusableWorkflow.slice(scheduleDeployJob, trafficDeployJob),
@@ -270,7 +273,7 @@ test('reusable workflow validates config before cloud deploy jobs', () => {
   );
   assert.match(
     reusableWorkflow.slice(siteDeployJob),
-    /needs: \[validate-config, deploy-function, deploy-schedule-function, deploy-traffic-function, deploy-authorizer\]/,
+    /needs: \[validate-config, quality-checks, deploy-function, deploy-schedule-function, deploy-traffic-function, deploy-authorizer\]/,
   );
 });
 

@@ -7,4 +7,5 @@ interface ImportMetaEnv {
   readonly TRAFFIC_API_URL?: string;
   readonly ASSET_VERSION?: string;
   readonly Y_MAPS_API_KEY?: string;
+  readonly YANDEX_METRIKA_ID?: string;
 }

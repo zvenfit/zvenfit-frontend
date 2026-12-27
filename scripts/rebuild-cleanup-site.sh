@@ -11,7 +11,7 @@ git -C "$checkout" archive HEAD | docker run --rm -i \
   --mount "type=bind,source=$node_prefix,target=/opt/node,readonly" \
   --mount "type=bind,source=$checkout/dist,target=/output" \
   --env HOME=/tmp --env PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin \
-  --env "BUILD_MODE=${NODE_ENV:?}" --env ASSET_VERSION --env Y_MAPS_API_KEY \
+  --env "BUILD_MODE=${NODE_ENV:?}" --env ASSET_VERSION --env Y_MAPS_API_KEY --env YANDEX_METRIKA_ID \
   --env LEAD_API_URL --env SCHEDULE_API_URL --env TRAFFIC_API_URL \
   ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b \
   bash -euo pipefail -c '

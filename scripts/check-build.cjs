@@ -145,7 +145,7 @@ function detectMode(dist) {
   return fs.existsSync(robots) && fs.readFileSync(robots, 'utf8') === STAGING_ROBOTS ? 'staging' : 'production';
 }
 
-function checkPage(route, html, { mode, siteCss, errors }) {
+function checkPage(route, html, { mode, siteCss, errors, metrikaCounterId }) {
   if (html.includes('src="/js/webflow.js')) {
     errors.push(`${route} still references local webflow.js`);
   }
@@ -175,8 +175,18 @@ function checkPage(route, html, { mode, siteCss, errors }) {
     errors.push(`${route} is missing UTM attribution`);
   }
   if (mode === 'production') {
+    const metrikaMarkers = metrikaCounterId
+      ? [
+          `mc.yandex.ru/metrika/tag.js?id=${metrikaCounterId}'`,
+          `ym(${metrikaCounterId}, 'init',`,
+          `mc.yandex.ru/watch/${metrikaCounterId}"`,
+        ]
+      : ['mc.yandex.ru/metrika/tag.js'];
+    if (!metrikaMarkers.every(marker => html.includes(marker))) {
+      const expected = metrikaCounterId ? ` with ID ${metrikaCounterId}` : '';
+      errors.push(`${route} is missing Yandex Metrika${expected} in a production build`);
+    }
     for (const [label, marker] of [
-      ['Yandex Metrika', 'mc.yandex.ru/metrika/tag.js'],
       ['Top.Mail.Ru', 'top-fwz1.mail.ru/js/code.js'],
       ['Google Tag Manager', 'googletagmanager.com'],
     ]) {
@@ -328,7 +338,7 @@ function publicFilesShadowingRoutes({ publicDir, pagesDir, contentDir } = SOURCE
   return walkFiles(publicDir, () => true).filter(file => routes.has(file));
 }
 
-function checkBuild({ dist = distDir, sources = SOURCES } = {}) {
+function checkBuild({ dist = distDir, sources = SOURCES, metrikaCounterId } = {}) {
   const errors = [];
   const pages = walkFiles(dist, name => name.endsWith('.html'));
   if (pages.length === 0) {
@@ -369,7 +379,7 @@ function checkBuild({ dist = distDir, sources = SOURCES } = {}) {
   const mode = detectMode(dist);
   const siteCss = fs.readFileSync(path.join(stylesDir, 'zvenfit.webflow.css'), 'utf8');
   for (const route of pages) {
-    checkPage(route, fs.readFileSync(path.join(dist, route), 'utf8'), { mode, siteCss, errors });
+    checkPage(route, fs.readFileSync(path.join(dist, route), 'utf8'), { mode, siteCss, errors, metrikaCounterId });
   }
 
   errors.push(...trainerSeoErrors(dist, sources.contentDir));
@@ -426,7 +436,7 @@ module.exports = {
 if (require.main === module) {
   try {
     const profile = readProfile();
-    const result = checkBuild();
+    const result = checkBuild({ metrikaCounterId: process.env.YANDEX_METRIKA_ID?.trim() });
     console.log(`check-build: ${result.pages} page(s) verified in ${result.mode} mode (profile ${profile})`);
     console.log('check-build: CDN webflow.js, hashed own assets, no-cache runtime configs and generated maps config verified');
     console.log('check-build: site stylesheet equals its legacy clean-css minification, no range media queries');

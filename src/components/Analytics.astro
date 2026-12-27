@@ -10,6 +10,7 @@ import { buildMode } from '../lib/site';
 import countersHead from './analytics/counters-head.html?raw';
 import gtmBodyNoscript from './analytics/gtm-body.html?raw';
 import gtmHeadScript from './analytics/gtm-head.html?raw';
+import metrikaHead from './analytics/metrika-head.html?raw';
 
 interface Props {
   placement: 'head' | 'body';
@@ -24,6 +25,13 @@ let html = '';
 if (buildMode() === 'production') {
   if (placement === 'head') {
     html = `${gtm ? `${wrapGtm(gtm, gtmHeadScript, '')}\n` : ''}${countersHead}`;
+    const counterId = import.meta.env.YANDEX_METRIKA_ID?.trim();
+    if (counterId) {
+      if (!/^[1-9]\d{0,11}$/.test(counterId)) {
+        throw new Error('YANDEX_METRIKA_ID must be a positive decimal counter ID');
+      }
+      html += metrikaHead.replaceAll('__YANDEX_METRIKA_ID__', counterId);
+    }
   } else if (gtm) {
     html = wrapGtm(gtm, withFrameTitle(gtmBodyNoscript, frameTitle), ' (noscript)');
   }

@@ -2190,8 +2190,14 @@ function run(argv, env, workflowEntry = false) {
         throw new Error('The checkout SHA differs from the deployed SHA');
       }
       const inputs = deployedInputs(client.readAsset, digest);
+      // Rebuild from the published counter ID so a variable rotation cannot change historical HTML.
+      let metrikaCounterId = '';
+      if (config.environment === 'production') {
+        const index = client.readAsset('index.html').toString('utf8');
+        metrikaCounterId = /https:\/\/mc\.yandex\.ru\/metrika\/tag\.js\?id=([1-9]\d{0,11})'/.exec(index)?.[1] ?? '';
+      }
       execFileSync('bash', [path.join(__dirname, 'rebuild-cleanup-site.sh'), root], {
-        env: { ...env, ...inputs, ASSET_VERSION: version, NODE_ENV: config.environment },
+        env: { ...env, ...inputs, YANDEX_METRIKA_ID: metrikaCounterId, ASSET_VERSION: version, NODE_ENV: config.environment },
         stdio: 'inherit',
       });
       return;

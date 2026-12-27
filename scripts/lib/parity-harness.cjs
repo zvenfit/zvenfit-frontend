@@ -40,7 +40,7 @@ const LEGACY_INPUTS = Object.freeze([
   'scripts/structured-data.config.json',
 ]);
 // Variables that must not leak from the developer shell into a build.
-const SCRUBBED_VARIABLES = ['LEAD_API_URL', 'SCHEDULE_API_URL', 'TRAFFIC_API_URL', 'ASSET_VERSION', 'Y_MAPS_API_KEY', 'NODE_ENV', 'MODE'];
+const SCRUBBED_VARIABLES = ['LEAD_API_URL', 'SCHEDULE_API_URL', 'TRAFFIC_API_URL', 'ASSET_VERSION', 'Y_MAPS_API_KEY', 'YANDEX_METRIKA_ID', 'NODE_ENV', 'MODE'];
 
 function git(args, options = {}) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim();
@@ -262,6 +262,7 @@ function buildAstro({ dir, mode, log }) {
       NODE_ENV: mode,
       ASSET_VERSION,
       Y_MAPS_API_KEY: '',
+      YANDEX_METRIKA_ID: mode === 'production' ? '123456' : '',
     },
   });
   return moveDist(dir, `dist-${mode}`);

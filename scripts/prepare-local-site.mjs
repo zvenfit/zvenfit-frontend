@@ -36,7 +36,7 @@ const archive = path.join(temp, 'source.tar');
 mkdirSync(site);
 execFileSync('git', ['archive', '--format=tar', '--output', archive, sha]);
 execFileSync('tar', ['-xf', archive, '-C', site]);
-const names = ['LEAD_API_URL', 'SCHEDULE_API_URL', 'TRAFFIC_API_URL', 'Y_MAPS_API_KEY'];
+const names = ['LEAD_API_URL', 'SCHEDULE_API_URL', 'TRAFFIC_API_URL', 'Y_MAPS_API_KEY', 'YANDEX_METRIKA_ID'];
 const settings = loadEnv(mode, root, names);
 const home = path.join(temp, 'home');
 mkdirSync(home);

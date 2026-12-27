@@ -2582,6 +2582,8 @@ test('historical npm and build guards receive only archived source, public setti
     '--env',
     'Y_MAPS_API_KEY',
     '--env',
+    'YANDEX_METRIKA_ID',
+    '--env',
     'LEAD_API_URL',
     '--env',
     'SCHEDULE_API_URL',
@@ -2702,7 +2704,7 @@ function dispatchFixture(t, extra = [object('_astro/stale.js')]) {
     `#!/usr/bin/env bash
 set -eu
 echo "$2" >> calls
-[[ "$1" == s3api && "$3" == --bucket && "$4" == zvenfit-frontend-staging ]]
+[[ "$1" == s3api && "$3" == --bucket && "$4" == "\${STUB_BUCKET:-zvenfit-frontend-staging}" ]]
 case "$2" in
   head-object)
     while [[ "$1" != --key ]]; do shift; done
@@ -2764,7 +2766,7 @@ echo "$STUB_MAIN_SHA"
   return { root, sha, summary, script, local, dispatch, shell };
 }
 
-test('the rebuild reads the deployed values of all four inputs after rotation', t => {
+test('the rebuild reads the deployed build inputs after rotation', t => {
   const { root, script, local } = dispatchFixture(t);
   const metadata = path.join(root, 'metadata');
   const checkout = path.join(path.dirname(root), 'source');
@@ -2774,6 +2776,7 @@ test('the rebuild reads the deployed values of all four inputs after rotation', 
     SCHEDULE_API_URL: 'https://deployed.invalid/schedule',
     TRAFFIC_API_URL: 'https://deployed.invalid/traffic',
     Y_MAPS_API_KEY: 'deployed-key',
+    YANDEX_METRIKA_ID: '',
   };
   const observed = path.join(root, 'fixture-inputs.json');
   fs.writeFileSync(
@@ -2786,10 +2789,17 @@ test('the rebuild reads the deployed values of all four inputs after rotation', 
     ].join('\n'),
     { mode: 0o755 },
   );
-  const rebuild = () => {
+  const rebuild = (overrides = {}) => {
     const output = execFileSync(process.execPath, [script, '--rebuild', checkout], {
       cwd: root,
-      env: { ...local, FIXTURE_INPUTS: observed, Y_MAPS_API_KEY: 'new-value', LEAD_API_URL: 'https://current.invalid' },
+      env: {
+        ...local,
+        FIXTURE_INPUTS: observed,
+        Y_MAPS_API_KEY: 'new-value',
+        LEAD_API_URL: 'https://current.invalid',
+        YANDEX_METRIKA_ID: '654321',
+        ...overrides,
+      },
       encoding: 'utf8',
       stdio: 'pipe',
     });
@@ -2798,6 +2808,11 @@ test('the rebuild reads the deployed values of all four inputs after rotation', 
     return JSON.parse(fs.readFileSync(observed));
   };
   assert.deepEqual(rebuild(), expected);
+  fs.appendFileSync(path.join(root, 'dist/index.html'), `<script>const sdk = 'https://mc.yandex.ru/metrika/tag.js?id=123456';</script>`);
+  assert.deepEqual(rebuild({ CLEANUP_ENVIRONMENT: 'production', STUB_BUCKET: 'zvenfit-frontend' }), {
+    ...expected,
+    YANDEX_METRIKA_ID: '123456',
+  });
   const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/cleanup-assets.yml'), 'utf8');
   assert.doesNotMatch(
     workflow,
