@@ -13,7 +13,6 @@
   let resumeTimer;
 
   // CSS keeps the notice hidden during focus and submission, however long they last.
-  // Restart the grace period on blur and on taps that do not focus a field.
   function pauseForForm() {
     if (notice.hidden) {
       return;
@@ -24,7 +23,6 @@
   }
 
   form?.addEventListener('focusout', pauseForForm);
-  form?.addEventListener('pointerdown', pauseForForm);
 
   // Tapping outside the form removes focus, but the submission error is still visible.
   // Webflow changes the error's role from alert to region after initialization.

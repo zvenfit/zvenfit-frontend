@@ -153,7 +153,7 @@ body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, sele
 @media not all and (min-width: 1120px) {
   .cookie-notice.is-form-paused,
   .cookie-notice.has-visible-form-error,
-  body:has(#tg-send:focus-within, #tg-send:active, #tg-send [aria-busy="true"]) .cookie-notice {
+  body:has(#tg-send:focus-within, #tg-send [aria-busy="true"]) .cookie-notice {
     visibility: hidden;
     opacity: 0;
   }
