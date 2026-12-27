@@ -9,7 +9,8 @@
     });
 
   // Tapping outside the form removes focus, but the submission error is still visible.
-  const formError = document.querySelector('#tg-send [role="alert"]');
+  // Webflow changes the error's role from alert to region after initialization.
+  const formError = document.querySelector('#tg-send .w-form-fail');
   const errorVisibility =
     formError &&
     window.IntersectionObserver &&
@@ -33,7 +34,8 @@
     }
   }
 
-  notice.querySelector('[data-cookie-dismiss]').addEventListener('click', () => {
+  notice.querySelector('[data-cookie-dismiss="page"]').addEventListener('click', hide);
+  notice.querySelector('[data-cookie-dismiss="remember"]').addEventListener('click', () => {
     hide();
     try {
       localStorage.setItem(key, '1');

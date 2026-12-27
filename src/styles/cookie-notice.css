@@ -1,21 +1,26 @@
 body {
-  --cookie-notice-bottom: max(1rem, env(safe-area-inset-bottom));
+  --cookie-notice-bottom: max(16px, env(safe-area-inset-bottom));
 }
 
 .cookie-notice {
   position: sticky;
   bottom: var(--cookie-notice-bottom);
   z-index: 99;
-  width: min(100%, 35rem);
-  margin: 1rem auto var(--cookie-notice-bottom);
+  width: min(100%, 380px);
+  margin: 16px auto var(--cookie-notice-bottom);
   box-sizing: border-box;
-  padding: 1rem;
-  border: 1px solid #646464;
-  border-radius: 0.75rem;
-  background: #232323;
+  padding: 16px;
+  border-radius: 20px;
+  background: #242329;
+  box-shadow: 0 6px 26px #0005, inset 0 0 0 1px #57555e;
   color: #fff;
-  font: 400 1rem/1.45 Roboto, Arial, sans-serif;
+  font: 400 0.875rem/1.35 Roboto, Arial, sans-serif;
+  text-align: left;
   overflow-wrap: anywhere;
+}
+
+.cookie-notice[hidden] {
+  display: none;
 }
 
 /* Keep controls above the sticky notice when the browser scrolls them into view. */
@@ -23,44 +28,129 @@ body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, sele
   scroll-margin-bottom: min(50vh, calc(var(--cookie-notice-height, 0px) + var(--cookie-notice-bottom)));
 }
 
-.cookie-notice[hidden] {
-  display: none;
-}
-
-.cookie-notice p {
-  margin: 0 0 0.75rem;
-  /* Scroll only the text at large font sizes so the dismiss button stays reachable. */
-  max-height: calc(100vh / 3);
-  max-height: calc(100dvh / 3);
+/* Keep both buttons reachable when the text grows. */
+.cookie-notice__content {
+  max-height: 45vh;
+  max-height: 45dvh;
   overflow-y: auto;
 }
 
+.cookie-notice__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 28px;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.25px;
+}
+
+.cookie-notice__title span {
+  font-size: 25px;
+  line-height: 1.05;
+}
+
+.cookie-notice p {
+  margin: 8px 0 0;
+  color: #d2ced8;
+}
+
 .cookie-notice [role='link'] {
+  color: #fff;
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-underline-offset: 0.16em;
 }
 
 .cookie-notice button {
-  width: 100%;
-  min-height: 2.75rem;
+  min-height: 44px;
   box-sizing: border-box;
-  padding: 0.5em;
-  border: 1px solid transparent;
-  border-radius: 0.4rem;
-  background: #f2f2f2;
-  color: #202020;
-  font: inherit;
-  font-weight: 600;
+  border: 0;
   cursor: pointer;
 }
 
+.cookie-notice__accept {
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #912bd5;
+  color: #fff;
+  font: 600 0.9375rem/1.2 Roboto, Arial, sans-serif;
+}
+
+.cookie-notice__close {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #c8c4ce;
+}
+
+.cookie-notice__close:hover {
+  color: #fff;
+}
+
+.cookie-notice__accept:active {
+  filter: brightness(0.85);
+}
+
 .cookie-notice button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+@media (max-width: 479px) {
+  /* Bring the page's 25px gutters down to 16px on phones. */
+  .cookie-notice {
+    width: auto;
+    margin-inline: -9px;
+  }
+}
+
+@media (min-width: 1120px) {
+  body {
+    --cookie-notice-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .cookie-notice {
+    /* The centered form is 40vw wide. Leave 24px on both sides of the notice. */
+    width: min(380px, 30vw - 48px);
+    margin-right: calc(24px - 60px); /* Account for the page's 60px gutter. */
+  }
+}
+
+@media (min-width: 1200px) {
+  .cookie-notice {
+    padding: 20px;
+    line-height: 1.45;
+  }
+
+  .cookie-notice__title {
+    font-size: 1.0625rem;
+  }
+
+  .cookie-notice p {
+    margin-top: 10px;
+  }
+
+  .cookie-notice__accept {
+    margin-top: 16px;
+  }
+
+  .cookie-notice__close {
+    top: 6px;
+    right: 6px;
+  }
 }
 
 /* Let the notice scroll with the footer while a form error or active control needs the space. */
 .cookie-notice.has-visible-form-error,
-body:has(.w-form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not([data-cookie-dismiss])) .cookie-notice {
+body:has(.w-form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not(.cookie-notice *)) .cookie-notice {
   bottom: auto;
 }
