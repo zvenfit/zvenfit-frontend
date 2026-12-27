@@ -149,8 +149,23 @@ body:has(> .cookie-notice:not([hidden])) :is(a[href], button, input, label, sele
   }
 }
 
-/* Let the notice scroll with the footer while a form error or active control needs the space. */
-.cookie-notice.has-visible-form-error,
-body:has(.w-form:focus-within, form:active, .w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not(.cookie-notice *)) .cookie-notice {
+/* The notice sits beside the form on wide screens. Only pause it when they share a column. */
+@media not all and (min-width: 1120px) {
+  .cookie-notice.is-form-paused,
+  .cookie-notice.has-visible-form-error,
+  body:has(#tg-send:focus-within, #tg-send:active, #tg-send [aria-busy="true"]) .cookie-notice {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .cookie-notice {
+      transition: opacity 200ms ease-out;
+    }
+  }
+}
+
+/* Keep navigation and keyboard focus outside the form clear of the notice. */
+body:has(.w-dropdown-list.w--open, .w-nav-menu[data-nav-menu-open], :focus-visible:not(.cookie-notice *, #tg-send *)) .cookie-notice {
   bottom: auto;
 }
