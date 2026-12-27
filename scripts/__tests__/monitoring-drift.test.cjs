@@ -28,7 +28,7 @@ const ROOT = path.resolve(__dirname, '../..');
 test('normalizes the desired monitoring resources into a stable read-only contract', () => {
   const normalized = normalizeMonitoringState(config);
 
-  assert.equal(normalized.logMetrics.length, 16);
+  assert.equal(normalized.logMetrics.length, 22);
   assert.equal(normalized.alerts.length, 18);
   assert.equal(normalized.notificationChannels.length, 2);
   assert.equal(normalized.dashboard.runtimeErrors.title, 'Cloud Functions: ошибки');
@@ -44,6 +44,104 @@ test('reports a live alert whose notification channels are omitted', () => {
     diffMonitoringState(config, snapshot).join('\n'),
     /alerts\.zvenfit_schedule_runtime_errors\.notificationChannelIds/,
   );
+});
+
+test('a console-shaped runtime alert differs only by the unverified notification grouping', () => {
+  // The console stores the runtime alert query with spaces and another label order; Git keeps that text verbatim,
+  // and the console response has no field for groupNotifications (docs/monitoring-operations.md, 16.12.2026).
+  const operationsDocs = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
+  const consoleQuery = /Его запрос в консоли [\d.]+:\n\n```text\n(\{[^\n]*\})\n```/.exec(operationsDocs)?.[1];
+  assert.ok(consoleQuery, 'docs/monitoring-operations.md does not record the console query');
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_function_runtime_errors');
+  alert.metricSelector = consoleQuery;
+  delete alert.groupNotifications;
+
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.groupNotifications: expected true, received null',
+  ]);
+});
+
+test('the runtime alert compares relaxed policy application; other alerts default to strict', () => {
+  // #124, 18.12.2026: the shared functions_errors multialert switches to relaxed policy application, because under the
+  // strict one a series without points (e.g. a previous function version) turns the whole evaluation OK.
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_function_runtime_errors');
+  delete alert.relaxedPolicy;
+
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false',
+  ]);
+
+  alert.relaxedPolicy = true;
+  const other = snapshot.alerts.find(item => item.id === 'zvenfit_function_throttles');
+  other.relaxedPolicy = false;
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  other.relaxedPolicy = true;
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_throttles.relaxedPolicy: expected false, received true',
+  ]);
+
+  // A snapshot may keep the console's own field name.
+  delete alert.relaxedPolicy;
+  delete other.relaxedPolicy;
+  alert.relaxedPolicyMode = true;
+  other.relaxedPolicyMode = false;
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  alert.relaxedPolicyMode = false;
+  other.relaxedPolicyMode = true;
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false',
+    'alerts.zvenfit_function_throttles.relaxedPolicy: expected false, received true',
+  ]);
+});
+
+test('a snapshot with conflicting relaxedPolicy and relaxedPolicyMode is rejected', () => {
+  // #161 review: an old relaxedPolicy=true left in the snapshot must not hide a fresh relaxedPolicyMode=false.
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_function_runtime_errors');
+  alert.relaxedPolicy = true;
+  alert.relaxedPolicyMode = false;
+  assert.throws(
+    () => diffMonitoringState(config, snapshot),
+    /alerts\.zvenfit_function_runtime_errors has relaxedPolicy=true and relaxedPolicyMode=false/,
+  );
+
+  // The reverse conflict is rejected too; it is not read as the expected value.
+  alert.relaxedPolicy = false;
+  alert.relaxedPolicyMode = true;
+  assert.throws(() => diffMonitoringState(config, snapshot), /relaxedPolicyMode=true/);
+
+  // Both fields with the same value are not a conflict.
+  alert.relaxedPolicy = true;
+  alert.relaxedPolicyMode = true;
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+  alert.relaxedPolicy = false;
+  alert.relaxedPolicyMode = false;
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_function_runtime_errors.relaxedPolicy: expected true, received false',
+  ]);
+});
+
+test('the schedule runtime alert compares both aggregate IDs of its two series', () => {
+  // #124, B2: the alert reads zvenfit_schedule_runtime_errors_1m and zvenfit_schedule_error_fields_1m without a sum.
+  const snapshot = liveSnapshot();
+  const alert = snapshot.alerts.find(item => item.id === 'zvenfit_schedule_runtime_errors');
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  // The order of the IDs does not matter.
+  alert.metricIds = [...alert.metricIds].reverse();
+  assert.deepEqual(diffMonitoringState(config, snapshot), []);
+
+  // A snapshot taken before the console change: one aggregate.
+  delete alert.metricIds;
+  alert.metricId = 'zvenfit_schedule_runtime_errors_1m';
+  assert.deepEqual(diffMonitoringState(config, snapshot), [
+    'alerts.zvenfit_schedule_runtime_errors.metricId: expected null, received "zvenfit_schedule_runtime_errors_1m"',
+    'alerts.zvenfit_schedule_runtime_errors.metricIds: expected ["zvenfit_schedule_error_fields_1m","zvenfit_schedule_runtime_errors_1m"], received null',
+  ]);
 });
 
 test('preserves per-alert notification delivery overrides', () => {

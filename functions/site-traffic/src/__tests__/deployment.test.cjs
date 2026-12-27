@@ -77,3 +77,51 @@ test('a built function keeps its response when the logger cannot be created', ()
   assert.deepEqual(records, []);
   assert.deepEqual(stderr, []);
 });
+
+// The class counters in Monium read the top-level stream_name of the printed line (#121).
+// The last case carries the text of another class in the User-Agent, URL, referrer and page_view_id.
+const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0 Safari/537.36';
+const FOREIGN = '"stream_name":"unknown","traffic_class":"unknown",';
+for (const [name, trafficClass, userAgent, payload] of [
+  ['browser', 'browser_like', BROWSER, {}],
+  ['bot', 'known_bot', 'Mozilla/5.0 Googlebot/2.1', {}],
+  ['smoke monitor', 'synthetic', 'ZvenFit-Synthetic-Monitor/1.0', {}],
+  ['automated browser', 'synthetic', BROWSER, { webdriver: true }],
+  ['other client', 'unknown', 'curl/8.7.1', {}],
+  [
+    'foreign class text',
+    'browser_like',
+    `${BROWSER} ${FOREIGN}`,
+    {
+      page_view_id: FOREIGN,
+      url: `https://zvenfit.ru/?q=${FOREIGN}`,
+      referrer: `https://example.com/?q=${FOREIGN}`,
+      stream_name: 'unknown',
+      traffic_class: 'unknown',
+    },
+  ],
+]) {
+  test(`a built function prints one line with the class in stream_name: ${name}`, () => {
+    const { result, records, stderr } = invokeBuilt(path.resolve(__dirname, '../../build/index.js'), {
+      event: {
+        httpMethod: 'POST',
+        headers: { origin: 'https://zvenfit.ru', 'user-agent': userAgent },
+        body: JSON.stringify({
+          page_view_id: 'view-1',
+          url: 'https://zvenfit.ru/',
+          referrer: '',
+          webdriver: false,
+          ...payload,
+        }),
+      },
+      requestId: 'traffic-class',
+    });
+
+    assert.equal(result.statusCode, 204);
+    assert.deepEqual(stderr, []);
+    assert.equal(records.length, 1);
+    assert.equal(records[0].message, 'site_page_view');
+    assert.equal(records[0].stream_name, trafficClass);
+    assert.equal(records[0].traffic_class, trafficClass);
+  });
+}

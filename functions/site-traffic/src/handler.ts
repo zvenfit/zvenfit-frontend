@@ -168,9 +168,12 @@ export function createHandler(dependencies: HandlerDependencies): CloudHandler {
     }
 
     const userAgent = headerValue(event.headers, 'user-agent').slice(0, 4096);
+    const trafficClass = classifyTraffic(userAgent, parsed.payload.webdriver);
     const pageView = {
       event: 'site_page_view',
-      traffic_class: classifyTraffic(userAgent, parsed.payload.webdriver),
+      // Monium keeps this field as meta.stream_name: the class counters compare it exactly (#121).
+      stream_name: trafficClass,
+      traffic_class: trafficClass,
       host: parsed.url.host,
       page: normalizePage(parsed.url.pathname),
       url: parsed.payload.url,

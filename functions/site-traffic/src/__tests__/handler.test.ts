@@ -44,6 +44,7 @@ test('writes one access-like browser page-view record with raw diagnostics', asy
   assert.equal(logger.records.length, 1);
   assert.deepEqual(logger.records[0], {
     event: 'site_page_view',
+    stream_name: 'browser_like',
     traffic_class: 'browser_like',
     host: 'zvenfit.ru',
     page: '/raspisanie',

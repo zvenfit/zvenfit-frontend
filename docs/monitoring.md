@@ -57,7 +57,7 @@ Top.Mail.Ru. Она отвечает на эксплуатационные во�
 
 На каждой HTML-странице build добавляет небольшой beacon. Он отправляет один
 POST в stateless-функцию `zvenfit-site-traffic`, а функция пишет structured
-event `site_page_view` в Cloud Logging. Monium считает page views прямо из этих
+event `site_page_view` в логи Monium. Monium считает page views прямо из этих
 логов и делит их на четыре взаимоисключающих класса:
 
 - `browser_like` — обычный browser-like User-Agent без признаков автоматизации;
@@ -76,7 +76,9 @@ event `site_page_view` в Cloud Logging. Monium считает page views пря
 | Metric | Что считается |
 | --- | --- |
 | `edge.requests` | Все CDN-запросы, включая HTML, assets и роботов |
-| `zvenfit_site_page_views_by_class_5m` | Валидные browser beacon events по `traffic_class`; taxonomy сохраняет приложение, компонент и функцию |
+| `zvenfit_site_page_views_5m` | Записанные в лог события `site_page_view`, включая smoke |
+| `zvenfit_site_page_views_<класс>_5m` | Те же записанные события одного класса: `browser_like`, `known_bot`, `synthetic`, `unknown` |
+| `zvenfit_site_page_views_by_class_5m` | Прежняя метрика, пуста; удаляется после приёмки [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) |
 | `edge.requests_status` | Встроенная разбивка CDN по HTTP status |
 | `edge.requests_cache_status` | Встроенная разбивка CDN по cache status |
 | `edge.bytes_sent` | Встроенная скорость отдачи CDN |
@@ -95,11 +97,10 @@ edge.request_time_seconds{service="yccdn", resource="bc8rubabuwzpqqp7rifz"}
 Access-like event сохраняет IP, полный User-Agent, полный URL с query,
 referrer, `page_view_id` и признак `webdriver`. Это осознанный диагностический
 лог: в логах Monium он хранится 31 день (14 дней — retention Cloud Logging).
-Сырые поля нельзя добавлять в labels метрики: grouping ограничен `traffic_class`
-и фиксированной taxonomy
-`application` / `service` / `resource_id` — четыре штатных production-ряда.
-`host` и нормализованный `page` остаются полями лога: произвольные хосты и 404
-пути сделали бы их небезопасными высококардинальными labels.
+Сырые поля нельзя добавлять в labels метрики: у счётчиков просмотров нет
+группировки, класс задаёт селектор. `host` и нормализованный `page` остаются
+полями лога: произвольные хосты и 404 пути сделали бы их небезопасными
+высококардинальными labels.
 
 Отдельного client state нет: функция не использует HMAC, Lockbox, YDB, Object
 Storage, cookies или session timeout. `page_view_id` нужен только для поиска
@@ -109,7 +110,7 @@ Storage, cookies или session timeout. `page_view_id` нужен только 
 [`site-traffic-analytics.md`](site-traffic-analytics.md). Карточка freshness
 не используется: пользовательский dashboard Monium не встраивает raw-log строки,
 а последнее значение bucket не является временем события. Точный timestamp
-последнего `site_page_view` смотри в Cloud Logging.
+последнего `site_page_view` смотри в логах Monium.
 
 ## События приложения
 
@@ -238,12 +239,38 @@ production-функции расписания в `resource_id`. Тот же с�
 по полному селектору за весь срок хранения (шаг 2) записать отдельной строкой со своим
 окном: с числом вызовов он не сравнивается.
 
-Вызовы — сумма за окно в Monium (`functions_started` по `version_id`, прореживание
-«Сумма» или «Без прореживания», до 7 суток; форму селектора сверить в превью,
-[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)): при прореживании по
-умолчанию точки усредняются и одиночный вызов теряется. Не по START/END/REPORT: у
-части вызовов этих строк нет
+Вызовы — по исходным точкам `functions_started` в Monium (по `version_id`,
+«Без прореживания», окно до 7 суток; форму селектора сверить в превью,
+[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)). Не сумма точек:
+значение за минуту M пишется дважды — в `:00` и `:30` минуты M+1
+([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7778492261)),
+поэтому прореживание «Сумма» и простая сумма считают один запуск дважды, а при
+прореживании по умолчанию точки усредняются и одиночный вызов теряется. Не по
+START/END/REPORT: у части вызовов этих строк нет
 ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)).
+
+Подсчёт по каждой версии:
+
+- считаются только полные минуты внутри окна, и за те же минуты сверяются смоук и
+  ошибки. Пример: окно с 12:56:45 до 12:59:15 — минуты 12:57 и 12:58; вызовы в
+  12:56:05 и 12:56:55 попадают в одну минуту 12:56, а в окно входит только второй,
+  поэтому эта минута не считается. Неполные минуты на краях записать отдельно. Не
+  осталось ни одной полной минуты — записать это ограничением проверки;
+- выписать время и значение каждой точки за эти минуты до `:30` первой минуты после
+  них включительно (в примере — до 12:59:30): точки в `:00` и `:30` этой минуты
+  относятся к последней из этих минут, а пара в первой из них — к минуте перед ними
+  (её не считать; в примере — пара в 12:57, она за 12:56);
+- пара `:00` и `:30` одной минуты с равными значениями — подтверждённое повторение,
+  значение минуты учитывается один раз;
+- пара с разными значениями или одна точка без пары — записать наблюдаемые точки;
+  число вызовов за эту минуту неизвестно: по этим наблюдениям нельзя установить ни
+  какая точка верна, ни достоверные границы числа запусков;
+- исходных точек за окно нет (только прореженные) — число вызовов неизвестно,
+  записать это границей проверки.
+
+Сумма ниже — это сумма значений по минутам после такого подсчёта. Если хотя бы у
+одной минуты число вызовов неизвестно, число естественных вызовов за окно тоже
+неизвестно: записать точки и причину.
 
 Из суммы вычитаются только подтверждённые служебные вызовы; интервал со смоуком
 целиком не отбрасывается — в нём может быть и запрос посетителя. Шаг «Environment
@@ -273,9 +300,15 @@ smoke test» запускает смоук до 6 раз
 
 Если ряд `functions_started` недоступен или за окно нет ни одной числовой точки,
 запиши «число естественных вызовов неизвестно» и причину, даже если служебных
-вызовов не было. Так же поступи, если сумма меньше числа подтверждённых служебных
-вызовов или у подтверждённого вызова нет точки
+вызовов не было. Так же поступи, если у какой-либо минуты число вызовов неизвестно,
+сумма меньше числа подтверждённых служебных вызовов или у подтверждённого вызова нет
+точки
 ([пример в #122](https://github.com/zvenfit/zvenfit-frontend/issues/122#issuecomment-7384906415)).
+Так же поступи, если хотя бы за одну из полных минут окна метрика показала меньше
+запусков, чем в эту минуту было подтверждённых служебных вызовов: метрика потеряла
+запуск, и какой именно — неизвестно. Пример: в 12:57 смоук дважды вызвал API
+расписания, в 12:58 расписание открыл посетитель, а метрика показала по 1 запуску в
+обе минуты — сумма за окно `2 − 2 = 0` скрыла бы вызов посетителя.
 
 В остальных случаях рассчитай число естественных вызовов за окно.
 
@@ -284,12 +317,13 @@ smoke test» запускает смоук до 6 раз
   но не ниже 0, до «сумма − подтверждённые» и причину неопределённости. Можно выбрать другое окно.
 
 «Естественных вызовов 0» — только при сумме, равной подтверждённым служебным, без
-неизвестных и когда у каждого подтверждённого вызова есть точка. Это ноль по метрике
-платформы: она уже теряла известные вызовы, поэтому отсутствие вызовов посетителей им
-не доказано.
+неизвестных, когда у каждого подтверждённого вызова есть пара точек с равными
+значениями и ни в одной минуте значение не меньше её подтверждённых служебных вызовов.
+Это ноль по метрике платформы: она уже теряла известные вызовы, поэтому отсутствие
+вызовов посетителей им не доказано.
 
-Ошибки — полный селектор из шага 2 и точки агрегата из шага 3 за то же окно. Вызовы
-были, источник проверен, ошибок нет — так и записать. Вызовов не было, их число
+Ошибки — полный селектор из шага 2 и точки агрегата из шага 3 за те же полные минуты.
+Вызовы были, источник проверен, ошибок нет — так и записать. Вызовов не было, их число
 неизвестно или источник недоступен — записать это и границу проверки (обработка
 ошибок в production не наблюдалась, приёмка — по стенду): иначе «записей нет» не
 отличает здоровый период от периода без трафика.
@@ -298,17 +332,18 @@ smoke test» запускает смоук до 6 раз
 (`deploy-fitbase-schedule.sh` создаёт отсутствующую функцию под тем же именем, у
 новой другой облачный ID), сверить ID в консоли (Cloud Functions → функция →
 Обзор) и обновить `resource_id` в селекторах `zvenfit_fitbase_errors_5m`,
-`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`:
+`zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_error_fields_1m` и
+`zvenfit_schedule_client_cancellations_5m`:
 консоль Monium, `monitoring.config.json`, этот документ, ручные селекторы в
 [`monitoring-operations.md`](monitoring-operations.md#готовые-селекторы-raw-logs) и
 ожидания в `scripts/__tests__/monitoring-config.test.cjs` (константа `SCHEDULE_FUNCTION_ID`,
-два системных селектора и селектор Fitbase).
+три системных селектора и селектор Fitbase).
 Иначе агрегаты читают старую функцию, а при `noData: OK` алерты остаются в `OK`
 и пропускают ошибки новой. После обновления — шаг 1 выше с новым ID.
-Production-деплой сверяет фактический ID функции с этими тремя селекторами и для
+Production-деплой сверяет фактический ID функции с этими четырьмя селекторами и для
 существующей, и для созданной функции (`scripts/verify-schedule-function-id.cjs`):
 при расхождении — предупреждение `::warning::` в сводке запуска Actions, деплой
-продолжается. Деплой останавливается до создания версии, если у любого из трёх
+продолжается. Деплой останавливается до создания версии, если у любого из четырёх
 селекторов не ровно одно условие на `resource_id` вида `resource_id="<ID>"` или
 `resource_id=="<ID>"` (значение в кавычках, без `*`, `?`, `|`, не `-`; второе условие
 с любым оператором, например `resource_id>0`, тоже
@@ -470,12 +505,41 @@ production-функции в `resource_id`, группировки нет, alert
 `INFO`, системных `ERROR` не было ([отчёт в #123](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7703281112)); в документации Cloud Functions уровни
 системных строк не описаны.
 
+**Вторая ветка** ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7839345826)):
+
+- ID: `zvenfit_schedule_error_fields_1m`
+- Window: 1 minute, `count`, без группировки
+- Selector:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level!="ERROR", message=*"errorType|errorMessage"}
+```
+
+Считает системные строки production-функции расписания не уровня `ERROR` с полями
+ошибки платформы `errorType` или `errorMessage`. На стенде 18.12.2026 копия счётчика
+с этим условием на `message` (и с `message!=*"Code: 499"`) посчитала строки
+тайм-аута, нехватки памяти и исключения в обработчике. В этих строках были оба поля, а
+текста `errorType|errorMessage` целиком — нет, поэтому `|` в `=*` — не буквальный
+символ. Считается ли строка с одним из полей, не проверено. Известные строки отмены
+`Code: 499` (25.11 и 13.12.2026) — системные `ERROR`, условие `level!="ERROR"` их
+исключает. На стенде 18.12.2026 тайм-аут дал только такую строку `INFO`,
+нехватка памяти и исключение в обработчике — её и системную `ERROR`, слишком большой
+ответ — только `ERROR`.
+
+Alert `zvenfit_schedule_runtime_errors` читает оба агрегата двумя рядами без суммы
+(`max` за 5 мин, задержка 3 мин) с упрощённым применением политик (`relaxedPolicy: true`).
+При строгом применении пустой ряд одной ветки давал `OK` всему вычислению, и ошибка
+другой ветки проходила без `Alarm`; на стенде 18.12.2026 при упрощённом каждая ветка
+отдельно и обе по одному вызову дали по одной паре `Alarm` → `OK` без дублей. В консоли
+вторая карточка и правка alert делаются после слияния:
+[порядок и откат](monitoring-operations.md#две-ветки-alert-серверных-ошибок-расписания).
+
 **Пробел в наблюдении.** Пустой агрегат и `OK` не доказывают, что ошибок не было:
 
 - в проверенном окне 24.11.2026 16:31 – 10.12.2026 МСК системных `ERROR`
   функции, кроме одной отмены (раздел 11), нет; на стенде 14.12.2026 тайм-аут,
-  нехватка памяти и сбой до обработчика системных `ERROR` не дали, агрегат их
-  не считает (таблица ниже);
+  нехватка памяти и сбой до обработчика системных `ERROR` не дали, первый агрегат их
+  не считает (таблица ниже), строки `INFO` с полями ошибки считает вторая ветка;
 - системные строки приходят не от всех вызовов: с 06.12.2026 START/END/REPORT
   есть у одного из четырёх известных вызовов (06.12 03:12 МСК), у смоука релизов
   08.12 14:10 и 16:19 и у вызова 09.12 20:28 МСК их нет
@@ -486,15 +550,23 @@ production-функции в `resource_id`, группировки нет, alert
   ошибке.
 
 Дополнительный сигнал с неполным покрытием — общий alert
-`zvenfit_function_runtime_errors` по managed `functions_errors`. Его ограничения: у расписания за неделю до 10.12.2026 в
-`functions_errors` только нулевые точки; alert на ошибке не проверен, наличие у
-него подалерта расписания не проверялось; учитывает ли `functions_errors`
-тайм-аут, нехватку памяти, сбой до обработчика и `499`, справочник метрик Cloud
-Functions не говорит. На стенде 14.12.2026 точки дала только нехватка памяти:
-около 15:45 МСК `functions_errors` = 1 и `functions_started` = 1; срабатывание alert
-по этой точке не проверялось: его запрос ограничен production-каталогом и тремя
-production-функциями, функцию стенда он не видит. У тайм-аута и сбоя загрузки, запуск которых
-подтверждён строками, точек нет ([отчёт](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7703281112)). Селектор этого alert в Git отстаёт от консоли
+`zvenfit_function_runtime_errors` по managed `functions_errors`. Его ограничения: у
+расписания за неделю до 10.12.2026 в `functions_errors` только нулевые точки; ошибку
+расписания alert уже пропускал: 25.11.2026 ошибка пришлась на интервал 19:05–19:10 МСК
+(после прореживания — одна 5-минутная точка), `Alarm` не было, подалерт
+расписания появился в 19:14. Подалерта расписания 14.12.2026 в 18:10 МСК не было (были
+`zvenfit-site-traffic` и `zvenfit-telegram-lead`): подалерт появляется после точек
+функции, у редко вызываемой функции он есть несколько часов после вызова, и первая ошибка
+после паузы может пройти без `Alarm`
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7735585860)).
+Учитывает ли `functions_errors` тайм-аут, нехватку памяти, сбой до обработчика и `499`,
+справочник метрик Cloud Functions не говорит. На стенде 14.12.2026 точки дала только
+нехватка памяти: около 15:45 МСК `functions_errors` = 1 и `functions_started` = 1;
+срабатывание alert по этой точке не проверялось: его запрос ограничен production-каталогом
+и тремя production-функциями, функцию стенда он не видит. У тайм-аута и сбоя загрузки,
+запуск которых подтверждён строками, точек нет
+([отчёт](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7703281112)).
+Запрос этого alert в Git дословно совпадает с консолью
 ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)).
 
 Подтверждённые сценарии — те, где пройдена вся цепочка «системная строка → точка
@@ -503,17 +575,18 @@ production-функциями, функцию стенда он не видит.
 | Сценарий | Системная строка | Точка агрегата | Запрос alert |
 | --- | --- | --- | --- |
 | Отмена клиентом (`Code: 499`, раздел 11) | есть: 25.11.2026 19:07 МСК; две попытки отмены на стенде 14.12.2026 (обрыв через 3 и 8 с): строк нет, запуск не подтверждён | нет примера: тогда агрегат читал `service="default"` | нет примера |
-| Тайм-аут | стенд 14.12.2026: `INFO` `execution timeout exceeded`, не `ERROR` | нет: строка `INFO` селектором не считается | пусто |
-| Нехватка памяти (процесс остановлен, `signal 9`) | стенд 14.12.2026: `INFO` `user code crashed`, не `ERROR` | нет: строка `INFO` селектором не считается | пусто |
-| Исключение при загрузке модуля (сбой до обработчика) | стенд 14.12.2026: `INFO` с ошибкой импорта, не `ERROR`; дополнительно `ERROR` с `source="user"` | нет: строка `INFO` селектором не считается | пусто |
-| Другая системная `ERROR` | нет примера | нет примера | нет примера |
-| `ERROR` приложения (`source="user"`): ни в один из двух счётчиков | отрицательный контроль на стенде 14.12.2026 16:00 МСК: вызов `stand-schedule` (HTTP 502) дал `ERROR` с `source="user"` и `fitbase_schedule_error`; оба полных селектора — 0 строк; раньше проверено тестом на синтетических строках | нет точек у обоих счётчиков; временная метрика Fitbase стенда (#122) — 1 в 16:00 | пусто (превью — «Нет данных») |
+| Тайм-аут | стенд 14.12.2026: `INFO` `execution timeout exceeded`, не `ERROR`; 18.12.2026 — так же | ветка 1 — нет; ветка 2 — стенд 18.12.2026: точка копии счётчика | стенд 18.12.2026: `Alarm` → `OK` при упрощённом применении, при строгом — нет ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7839345826)) |
+| Нехватка памяти (процесс остановлен, `signal 9`) | стенд 14.12.2026: `INFO` `user code crashed`, не `ERROR`; 18.12.2026 — `INFO` и системная `ERROR` | стенд 18.12.2026: точки обеих веток | стенд 18.12.2026: `Alarm` → `OK` ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7839345826)) |
+| Исключение при загрузке модуля (сбой до обработчика) | стенд 14.12.2026: `INFO` с ошибкой импорта, не `ERROR`; дополнительно `ERROR` с `source="user"` | ветка 1 — нет: строка `INFO` селектором не считается; ветка 2 — 18.12.2026 не проверялась | пусто |
+| Другая системная `ERROR` | стенд 18.12.2026: слишком большой ответ — системная `ERROR` `Code: 502` без полей ошибки (в первой попытке строк не было) | ветка 1 — точка | стенд 18.12.2026: `Alarm` → `OK` при упрощённом применении, при строгом — нет ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7839345826)) |
+| `ERROR` приложения (`source="user"`): ни в один из счётчиков | отрицательный контроль на стенде 14.12.2026 16:00 МСК: вызов `stand-schedule` (HTTP 502) дал `ERROR` с `source="user"` и `fitbase_schedule_error`; селекторы системных `ERROR` и отмен — 0 строк; ранее проверено тестом на синтетических строках | у этих двух счётчиков нет точек, ветку 2 тогда не проверяли; временная метрика Fitbase стенда (#122) — 1 в 16:00 | пусто (превью — «Нет данных») |
 
 Тайм-аут, нехватку памяти, исключение при загрузке модуля и отмену проверяют
 на стенде по [инструкции «Сбои среды выполнения»](monitoring-operations.md#сбои-среды-выполнения).
 Для отмены подходит и естественный пример после правки консоли. На стенде
-точку проверяют у временной метрики с каталогом и ID функции стенда. В превью
-запроса алерта подставляют `project` staging и `name` этой метрики. Таблица
+точки проверяют у временных метрик обеих веток и отмен с каталогом и ID функции
+стенда. Для ошибок проверяют сигнал у временной копии alert с двумя рядами, для
+отмен — превью запроса алерта отмен с подстановкой метрики стенда. Таблица
 обновляется по каждому примеру: дата, источник строки, время точки и запрос alert. Пока строки
 теряются, агрегат — нижняя оценка. Общий alert `zvenfit_function_runtime_errors` —
 дополнительный сигнал с неполным покрытием (ограничения выше), а не полный
@@ -573,6 +646,12 @@ handler и не может привести к потере заявки. Эта
    по меткам кроме `project`, `cluster`, `service` и `name` (например `resource_id`
    или `meta.*`) или alert разложен по метке — не править, написать в #123: ряд
    без группировки таких меток не несёт, и при `noData: OK` alert останется `OK`.
+   Исключение — alert `zvenfit_schedule_runtime_errors` после слияния
+   [#162](https://github.com/zvenfit/zvenfit-frontend/pull/162), пока вторая ветка не
+   включена в консоли: запрос отличается от Git только тем, что в нём один
+   `name="zvenfit_schedule_runtime_errors_1m"`, и «Строгое». Это столбец «До изменений»
+   [инструкции «Две ветки»](monitoring-operations.md#две-ветки-alert-серверных-ошибок-расписания),
+   а не расхождение. Фильтр по другим меткам или разложение — по-прежнему не править.
 2. В превью сравнить старый и новый селектор каждой карточки в одном окне:
    25.11 19:00–19:15, пока оно в хранении (новый селектор отмен находит строку
    19:07, новый селектор ошибок и старые — ничего), и последние 7 суток (число
@@ -589,7 +668,9 @@ handler и не может привести к потере заявки. Эта
 4. Перезагрузить карточку: селектор из режима кода посимвольно совпадает со
    строкой в `monitoring.config.json`, группировки нет, окно и функция — как в
    Git. Для каждой карточки сверить `project`, `cluster`, `service` и `name` итоговой
-   метрики с `metricSelector` соответствующего алерта в Git. При расхождении
+   метрики с `metricSelector` соответствующего алерта в Git. У карточки
+   `zvenfit_schedule_runtime_errors_1m` — ровно `name="zvenfit_schedule_runtime_errors_1m"`,
+   в том числе после #162, когда в `metricSelector` два `name`. При расхождении
    откатить эту карточку по инструкции ниже и записать отличие в #123.
    Проверить, что запросы алертов не изменились и выполняются. Записать время сохранения.
    Консоль сохранила те же условия в другом порядке или с другими пробелами — не
@@ -605,11 +686,12 @@ handler и не может привести к потере заявки. Эта
    проверить ещё раз через 30 мин (агрегат пересчитывает поздние логи за 30 мин);
    точки нет и тогда — записать в #123 время строки: сигнал не подтверждён. Строк
    нет — записать окно от сохранения до
-   проверки и число естественных вызовов за него: сумма `functions_started` по
-   `version_id` (прореживание «Сумма» или «Без прореживания»; не по
+   проверки, полные минуты внутри него и число естественных вызовов за эти минуты:
+   число запусков по
+   `functions_started` по `version_id` (исходные точки, «Без прореживания»; пару
+   точек в `:00` и `:30` одной минуты с одним значением считать один раз; не по
    START/END/REPORT) минус только подтверждённые служебные вызовы — порядок подсчёта
-   как в приёмке #122 (раздел 3,
-   [PR #146](https://github.com/zvenfit/zvenfit-frontend/pull/146)); при неизвестных — диапазон или граница наблюдения,
+   как в приёмке #122 ([раздел 3](#3-fitbase-errors)); при неизвестных — диапазон или граница наблюдения,
    а не ноль (в ряду вызовов `started_per_second` бывали пропуски,
    [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120#issuecomment-7517529549))
    и что срабатывание в production не наблюдалось: при
@@ -628,8 +710,54 @@ handler и не может привести к потере заявки. Эта
 `session_acquire_*`, `session_create_*`. Значения заявки, параметры и текст SQL
 в эти события не попадают.
 
+### 12. Site page views
+
+- Window: 5 minutes, `count`, без группировки
+- Paging alert: none
+
+`zvenfit_site_page_views_5m` — все записи `site_page_view`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}
+```
+
+`zvenfit_site_page_views_browser_like_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="browser_like"}
+```
+
+`zvenfit_site_page_views_known_bot_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="known_bot"}
+```
+
+`zvenfit_site_page_views_synthetic_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="synthetic"}
+```
+
+`zvenfit_site_page_views_unknown_5m`:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8", meta.stream_name="unknown"}
+```
+
+Функция пишет класс в поле `stream_name`, Monium хранит его в `meta.stream_name`.
+Сравнение точное. На staging-функции `site-traffic` 23.12.2026 оно проверено в поиске и
+в счётчиках четырёх классов.
+Настройка и сверка — в [`site-traffic-analytics.md`](site-traffic-analytics.md#счётчики-в-monium).
+
+Если функцию `zvenfit-site-traffic` пересоздадут, её ID изменится и счётчики молча опустеют:
+обнови `resource_id` в консоли, `scripts/monitoring.config.json`, тесте `monitoring-config.test.cjs`,
+здесь и в [`monitoring-operations.md`](monitoring-operations.md).
+
 Агрегаты `zvenfit_retry_worker_log_heartbeat_v2_1m`, `zvenfit_fitbase_errors_5m`,
-`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`
+`zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_error_fields_1m`,
+`zvenfit_schedule_client_cancellations_5m`
+и пять счётчиков [просмотров](#12-site-page-views)
 читают логи из `service="__serverless-functions__"`. Для остальных агрегатов
 источник — `service="default"`. Все агрегаты записывают результат в
 `service="logging_aggregates"`. Текущий шард использует метку `name` для ID,
@@ -676,9 +804,9 @@ Functions, storage alert — две автоматические метрики 
 | `zvenfit_lead_storage_errors`         | log aggregate `zvenfit_lead_storage_errors_1m` | `max`  |   `> 0` | `> 0.5` |     5m |    3m | OK      |
 | `zvenfit_permanent_telegram_failures` | log aggregate `zvenfit_telegram_delivery_failed_1m` | `max` | `> 0` | `> 0.5` | 5m | 3m | OK |
 | `zvenfit_fitbase_errors`              | log aggregate `zvenfit_fitbase_errors_5m`    | `max`    |   `> 0` | `> 0.5` |    10m |    3m | OK      |
-| `zvenfit_function_runtime_errors`     | `functions_errors` for three production functions | `max` | `> 0` | `> 0.5` | 5m | 30s | OK |
+| `zvenfit_function_runtime_errors`     | `functions_errors` for three production functions; relaxed policy | `max` | `> 0` | `> 0.5` | 5m | 30s | OK |
 | `zvenfit_function_throttles`          | `functions_throttles` for three production functions | `sum` | `> 0` | `> 0.5` | 5m | 30s | OK |
-| `zvenfit_schedule_runtime_errors`     | log aggregate `zvenfit_schedule_runtime_errors_1m` | `max` |   `> 0` | `> 0.5` |     5m |    3m | OK      |
+| `zvenfit_schedule_runtime_errors`     | log aggregates `zvenfit_schedule_runtime_errors_1m` and `zvenfit_schedule_error_fields_1m`, two series; relaxed policy | `max` | `> 0` | `> 0.5` | 5m | 3m | OK |
 | `zvenfit_schedule_cancellations`      | log aggregate `zvenfit_schedule_client_cancellations_5m` | `sum` | `> 0` | `> 9.5` |    10m |    3m | OK      |
 | `zvenfit_ydb_retries`                 | log aggregate `zvenfit_ydb_retries_5m`; email only, no repeat | `sum`    | `> 4.5` | `> 5.5` |    10m |    3m | OK      |
 | `zvenfit_slow_ydb_operations`         | log aggregate `zvenfit_ydb_slow_operations_5m`; email only, no repeat | `sum`  | `> 1.5` | `> 2.5` |    10m |    3m | OK      |
@@ -694,7 +822,9 @@ Functions, storage alert — две автоматические метрики 
 
 Monium требует `Alarm > Warning`. Для целочисленных счётчиков промежуточное
 значение `0.5` техническое. Для error counters первая точка со значением `1`
-сразу даёт `Alarm`; для slow YDB пороги намеренно разведены:
+по порогу даёт `Alarm` при вычислении, если точка попала в окно (у `functions_errors`
+10.12.2026 — нет, см. наблюдение ниже);
+для slow YDB пороги намеренно разведены:
 единичное превышение остаётся диагностикой;
 `Warning` требует минимум два превышения за 10 минут, а
 `Alarm` требует минимум три превышения за 10 минут. Для
@@ -807,6 +937,24 @@ backlog, отсутствия heartbeat и повторных отложенны
 внутри текущего исчерпанного бюджета новые попытки не начинаются.
 Для SDK причина берётся из error trace попытки,
 поскольку событие завершения попытки содержит только результат и счётчик.
+
+`ydb_operation_failed` дополнительно содержит объект `sdk_error`
+([#140](https://github.com/zvenfit/zvenfit-frontend/issues/140)) — последнюю ошибку,
+о которой SDK сообщил за операцию: `error_type`, `error_code`, числовой `status_code`
+(gRPC, например `14`, или YDB, например `400050`), `phase`, `phase_source`,
+`failed_phase_duration_ms` и `retry_source=sdk` (здесь — источник ошибки, даже если
+повторяло её наше чтение). Итог операции остаётся в полях верхнего уровня. `sdk_error` не
+обязательно причина отказа: если наверху `phase_source=active_trace`, время вышло во время
+этой фазы (сколько она длилась, видно по верхнему `failed_phase_duration_ms`), а ошибка SDK
+была раньше.
+
+В `sdk_error` не попадают и более раннюю ошибку не заменяют таймаут запроса, бюджет чтения,
+отмена (`AbortError`, gRPC `CANCELLED`) и `PRECONDITION_FAILED` — штатный ответ для занятого
+слота rate limit. Поля нет, если других ошибок не было или если эта же ошибка завершила
+операцию и уже описана верхним уровнем. Без `status_code` это не ответ YDB: например,
+ошибка получения токена. gRPC `14` бывает и без ответа сервера, если соединение не
+установлено. `phase=unknown` — нет подходящего trace.
+
 Количество событий остаётся прежним: одно `ydb_retry` на успешно
 восстановленную операцию, а `retry_attempts` — число её повторов. Коды YDB
 и gRPC извлекаются из числового статуса, без SQL, параметров и текста issues.
@@ -833,26 +981,82 @@ Fitbase не использует `functions_errors` как основной app
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_fitbase_errors_5m"}
 ```
 
-Селектор автоматической метрики runtime errors охватывает все production-функции:
+Селектор автоматической метрики runtime errors охватывает все production-функции.
+Метрики Cloud Functions лежат в `cluster="default"`, `service="__serverless-functions__"`
+([справочник](https://yandex.cloud/ru/docs/functions/metrics)); в консоли alert уже на
+этой форме, прежняя (`service="serverless-functions"` без `cluster`) обозревателем не
+выполняется ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124), 11.12.2026):
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", service="serverless-functions", name="functions_errors", resource_id="zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic"}
+{project = "folder__b1ge1e4iopttj79hfdfm", service = "__serverless-functions__", cluster = "default", name = "functions_errors", resource_id = "zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic"}
 ```
 
 Managed `functions_errors` имеет тип `DGAUGE`, поэтому runtime multialert использует
-`max` за окно 5 минут. Одна ошибка по-прежнему немедленно даёт `Alarm`, но повторные
-точки одной platform-серии не складываются в псевдосчётчик invocation. Число
-упавших запусков по системным `ERROR ... RequestID` в raw logs — нижняя оценка:
-системные строки приходят не от всех вызовов (раздел 10 «Метрик по логам»).
+`max` за окно 5 минут, без прореживания. По порогу одна ошибка даёт `Alarm`
+(10.12.2026 — нет, наблюдение ниже) при вычислении, если точка попала в окно и
+подалерт функции уже есть; [Monium](https://yandex.cloud/ru/docs/monium/concepts/alerting/alert)
+вычисляет статус раз в минуту. Повторные точки одной platform-серии не
+складываются в псевдосчётчик invocation. Число упавших запусков по системным
+`ERROR ... RequestID` в raw logs — нижняя оценка: системные строки приходят не от всех
+вызовов (раздел 10 «Метрик по логам»). «Применение политик» — «Упрощенное»
+(`relaxedPolicy: true`, drift-check сравнивает; [#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)); в консоли
+переключается после слияния, [порядок и откат](monitoring-operations.md#упрощённая-политика-alert-ошибок-выполнения). При строгом применении
+ряд функции без точек в окне — например, ряд прежней версии — даёт `OK` всему
+вычислению подалерта, и ошибка проходит без `Alarm`. На стенде 17.12.2026 строгая копия
+alert так пропускала ошибки, упрощённая дала `Alarm` → `OK` во всех шести окнах с
+положительной точкой ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7809708256),
+[#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7813490867)). Упрощённая политика
+не гарантирует `Alarm` на каждую точку: 18.12.2026 на стенде у вызова 11:55 МСК точка
+`functions_errors` = 1 была, подалерт существовал, alert остался `OK`, сообщения не было;
+пересчёт — `Alarm`; причина не установлена
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7839345826)).
+Ещё два поля консоли в `monitoring.config.json` нет, drift-check их не сравнивает
+(11.12.2026): «Отсутствие метрик по селектору» — `OK`, прореживание — без.
+Обратный случай — `groupNotifications`: в Git `true`, а в ответе консоли такого поля нет,
+группировка не подтверждена ([инструкция](monitoring-operations.md#панели-cloud-functions)).
+
+Наблюдение 10.12.2026: у `zvenfit-site-traffic` точка `functions_errors` = 1 в 18:15 МСК,
+alert весь час 17:55–18:55 МСК в `OK`; строки `ERROR` функции в этом окне нет, у
+вызова 18:12:44 МСК есть START без END/REPORT. Пересчёт вычисления (15.12.2026)
+даёт `OK` с «No points in metric» по ряду прежней версии: после выкладки около 17:16 МСК
+ряд старой версии без точек остался в наборе, а при строгом применении политик (тогда
+действовало оно) ряд без точек ставит `OK` всему вычислению
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-7735585860)).
+Пересчёт задним числом не всегда повторяет исход в реальном времени, поэтому это
+объяснение по пересчёту. Тот же механизм на стенде 16.12.2026 воспроизведён на рядах
+двух счётчиков по логам ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7778492261));
+сценарий с рядом прежней версии функции проверяется в #124. Версия о запоздавшей точке
+не подтвердилась: задержка поступления чуть больше 30 с сама по себе не объясняет
+пропуск за всё пятиминутное окно. Поэтому зелёный alert не доказывает, что точек ошибок
+не было: график
+**Cloud Functions: ошибки** проверяется отдельно, и ошибкой на нём считается любое
+ненулевое значение: прореживание по умолчанию усредняет точки (11.12.2026 на графике
+одновременных вызовов — avg/3m), и точка `1` на длинном окне видна дробью.
+На стенде 14.12.2026 точки `functions_errors` не было и у тайм-аута и сбоя загрузки
+модуля, запуск которых подтверждён строками
+([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)); 15.12.2026 сбой загрузки
+дал точку 1, тайм-аут снова нет
+([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7744296450)):
+эти сбои alert может не увидеть вовсе.
 
 Несмотря на название метки, live Monitoring API возвращает в `resource_id`
-имена функций, а не их облачные ID `d4e…`. Селектор проверен по фактическим
-сериям `functions_errors` production-функций.
+имена функций, а не их облачные ID `d4e…`; вторая метка ряда — `version_id`.
+Селектор проверен по фактическим сериям `functions_errors` production-функций
+(11.12.2026: девять рядов — по три версии каждой функции; 14.12.2026 за сутки — три
+ряда, по одной версии).
+
+На прежней форме пока alerts `zvenfit_function_throttles` и `zvenfit_retry_trigger_errors`,
+график ошибок retry trigger и график p95
+([#126](https://github.com/zvenfit/zvenfit-frontend/issues/126)). Alert throttles ряды
+находит (подалерты создаются по найденным рядам): 11.12.2026 у него три подалерта,
+`zvenfit-fitbase-schedule` в том числе (09.12 его не было, причина не проверена; точки
+Fitbase есть только в моменты вызовов). Рядов ошибок retry trigger за 11.11–11.12.2026
+нет ни в одной форме; проверка — стендом в шаге 10.
 
 Schedule runtime и client cancellations используют отдельные log aggregates:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_runtime_errors_1m"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_runtime_errors_1m|zvenfit_schedule_error_fields_1m"}
 {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_client_cancellations_5m"}
 ```
 
@@ -893,7 +1097,8 @@ C: (A / B) * 100
 `zvenfit_ydb_retries`, `zvenfit_slow_ydb_operations` и `zvenfit_monium_metrics_failures`,
 добавь оба канала: **ZvenFit · production · Telegram** и
 **ZvenFit · production · Email**. В обоих Cloud Functions multialert включи
-декомпозицию по `resource_id` и группировку уведомлений.
+декомпозицию по `resource_id` и группировку уведомлений (16.12.2026 в ответе консоли
+поля группировки нет, включена ли она, не подтверждено).
 
 ## Проверка доставки алертов
 
@@ -920,8 +1125,8 @@ production: скрипт пишет в группу `default`, а записей
 Записи не несут `resource_id` production-функций и не попадают в `zvenfit_fitbase_errors_5m`
 (селектор проверен на стенде,
 [#122](https://github.com/zvenfit/zvenfit-frontend/issues/122)).
-`zvenfit_schedule_runtime_errors_1m` и `zvenfit_schedule_client_cancellations_5m`
-проверяются по сохранённым platform logs.
+`zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_error_fields_1m` и
+`zvenfit_schedule_client_cancellations_5m` проверяются по сохранённым platform logs.
 
 ## Время доставки заявок
 
@@ -1081,19 +1286,35 @@ npm run check:monitoring-drift -- --snapshot /path/to/monium-live.json
 порядок коллекций и сравнивает операционные поля: имена, selectors, thresholds,
 labels, notification channels и структуру dashboard. Для агрегатов по записям
 функций в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`,
-`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m` и
-`zvenfit_schedule_client_cancellations_5m`) в снимке указывай
+`zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
+`zvenfit_schedule_error_fields_1m`,
+`zvenfit_schedule_client_cancellations_5m` и пять счётчиков
+[просмотров](#12-site-page-views)) в снимке указывай
 `sourceType: "serverless-functions-log"`. Переноси `selector` и `grouping` дословно
 из текущей карточки в консоли. Порядок меток в селекторе важен. Если в карточке
 нет группировки, укажи `[]`. Если поменяли только селектор, drift-check должен
-показать расхождение в `grouping`.
+показать расхождение в `grouping`. Запрос alert `zvenfit_function_runtime_errors` в Git
+записан дословно из консоли, строки `metricSelector` у него нет. Поля для
+`groupNotifications` в ответе консоли нет, поэтому drift-check покажет строку
+`groupNotifications` ([Панели Cloud Functions](monitoring-operations.md#панели-cloud-functions)).
+Поле `relaxedPolicy` в снимке перенеси из поля `relaxedPolicyMode` ответа консоли
+(«Применение политик»: «Упрощенное» — `true`, «Строгое» — `false`); drift-check читает и
+`relaxedPolicyMode`, если его оставить как есть. Если в снимке есть оба поля с разными
+значениями (например, старое `relaxedPolicy` рядом со свежим `relaxedPolicyMode`), drift-check
+завершается с кодом `2`: оставь одно поле из свежего ответа консоли. Если поля нет, считается
+строгое применение (`false`). В Git `true` у `zvenfit_function_runtime_errors` и
+`zvenfit_schedule_runtime_errors`. У `zvenfit_schedule_runtime_errors` формат
+снимка зависит от запроса alert в консоли: до включения второй ветки и после отката —
+`metricId: "zvenfit_schedule_runtime_errors_1m"` без `metricIds`, после включения —
+`metricIds` с ID обоих агрегатов без `metricId`.
 
 Поля `filters`, `sourceType` и `synthetic` берутся из Git. В старом снимке обнови их
 для тех агрегатов, которые уже переведены на новый источник в Git.
 
 - Для `zvenfit_fitbase_errors_5m` в снимке до #146 также удали `filters` и задай
   `synthetic: false`.
-- Для обоих агрегатов из разделов 10 и 11 в снимке до #123 замени
+- Для агрегатов `zvenfit_schedule_runtime_errors_1m` и
+  `zvenfit_schedule_client_cancellations_5m` в снимке до #123 замени
   `sourceType: "platform-runtime"` на `sourceType: "serverless-functions-log"`.
 
 - exit code `0` — snapshot совпадает с desired state;
@@ -1134,6 +1355,37 @@ histogram `duration_ms_histogram`, функцию `histogram_percentile(95, ...)
 `ydb_slow_session_phase` с разбивкой по `meta.phase` и `C` — процент
 использованного хранилища.
 
+Графики **Cloud Functions: ошибки / ограничения запуска / максимум ожидания в очереди /
+одновременные вызовы / максимум памяти** читают `cluster="default"`,
+`service="__serverless-functions__"` по трём именам функций в `resource_id`
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)); p95 пока на прежней
+форме ([#126](https://github.com/zvenfit/zvenfit-frontend/issues/126)). Ось очереди
+подписана в секундах: справочник указывает для `functions_max_queue_duration`
+миллисекунды, но сырая точка совпадает с `Queuing Duration` в REPORT изолированного
+вызова только как секунды. Значение за минуту m платформа пишет дважды, точками в
+(m+1):00 и (m+1):30 ([#123](https://github.com/zvenfit/zvenfit-frontend/issues/123#issuecomment-7778492261)).
+16.12.2026 вызов `zvenfit-estetika-telegram-lead` в 15:07:07 МСК —
+единственный запуск версии за минуту (`functions_started` = 1, версия в строке START та же,
+что у точки), REPORT — `Queuing Duration: 0.045 ms`, точки `functions_max_queue_duration`
+этой версии в 15:08:00 и 15:08:30 МСК — 0.00004458 (0,04458 мс); точка 15:07:30 МСК
+(0.000035823) относится к минуте 15:06, не к этому вызову. Вторая пара —
+`zvenfit-telegram-lead`, вызов 14:21:16 МСК: REPORT 0.052 мс (версия — в метке
+`version_id` строки REPORT, START не пришёл), точки 14:22:00 и 14:22:30 МСК — 0.000051949.
+Повторить, пока данные не прорежены: в Обозревателе
+`name="functions_max_queue_duration|functions_started"` с `resource_id` функции за
+15:06–15:10 МСК (таблица «Исходные данные») и системные строки функции в raw logs за ту же
+минуту. Одновременные вызовы при прореживании по умолчанию усредняются: одиночный вызов
+выглядит как дробь. Максимум памяти не равен памяти одного вызова, и его величина зависит
+от прореживания. За сутки до 14.12.2026 18:00 МСК при сумме за шаг (`sum/3m`) у
+`zvenfit-site-traffic` значения доходили до 470 млн байт, при максимуме за шаг — до 231
+млн байт; у `zvenfit-telegram-lead` — 1 282 и 322 млн байт. Даже максимум за шаг выше
+памяти функции (128 и 256 МБ); `Max Memory Used` в REPORT у `zvenfit-site-traffic`
+11.12.2026 — 109–112 МБ. Как платформа получает значение графика, не проверено. Значение
+526 149 632 байт 11.12.2026 снято без записи прореживания. Пик памяти за вызов не виден и
+в REPORT: для Node.js `Max Memory Used` по
+[документации](https://yandex.cloud/ru/docs/functions/lang/nodejs/logging) — показание на
+начало выполнения запроса.
+
 График **Поставка событий: heartbeat retry-worker** читает
 `zvenfit_retry_worker_log_heartbeat_v2_1m`; на отсутствие этих точек настроен
 основной paging-alert retry-worker. Маркер последнего
@@ -1170,7 +1422,7 @@ Sessions пока не считаются. Cache/status/bytes/latency
 ## Cost estimate
 
 - Automatic Yandex Cloud metrics and service dashboards: free.
-- Sixteen log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
+- Twenty-one log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
   no separate price for them; log ingest is billed by written volume.
 - Eighteen alerts: sixteen regular ones and two multi-alerts decomposed by
   `resource_id` over three functions. With all six sub-alerts evaluated all

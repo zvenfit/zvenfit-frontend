@@ -228,6 +228,7 @@ const NEW_ID = 'd4enewfunction0000id';
 const SCHEDULE_METRIC_IDS = [
   'zvenfit_fitbase_errors_5m',
   'zvenfit_schedule_runtime_errors_1m',
+  'zvenfit_schedule_error_fields_1m',
   'zvenfit_schedule_client_cancellations_5m',
 ];
 const GET = 'serverless function get --name=zvenfit-fitbase-schedule';

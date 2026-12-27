@@ -300,7 +300,12 @@ function selectorProblems(conditions, { metricIds } = {}) {
   for (const name of names.filter(item => !logMetricsById.has(item))) {
     problems.push(`name: ${name} is not a log metric in monitoring.config.json`);
   }
-  if (metricIds && (names.length !== metricIds.length || names.some(name => !metricIds.includes(name)))) {
+  if (
+    metricIds &&
+    (names.length !== metricIds.length ||
+      new Set(names).size !== names.length ||
+      names.some(name => !metricIds.includes(name)))
+  ) {
     problems.push(`name: ${names.join('|')}, expected ${metricIds.join('|')}`);
   }
   for (const condition of conditions.filter(item => !AGGREGATE_LABELS.includes(item.label))) {
@@ -347,14 +352,28 @@ function dashboardProblems(dashboard) {
   );
 }
 
+// The log aggregates an alert reads: metricId, or metricIds when it reads several series (#124).
+function alertMetricIds(alert) {
+  return (alert.metricIds || [alert.metricId]).filter(id => logMetricsById.has(id));
+}
+
 function alertProblems(alert) {
-  const metricIds = logMetricsById.has(alert.metricId) ? [alert.metricId] : undefined;
+  const ids = alertMetricIds(alert);
+  const metricIds = ids.length > 0 ? ids : undefined;
   const problems = querySelectors(alert.metricSelector).flatMap(conditions =>
     selectorProblems(conditions, { metricIds }),
   );
-  for (const label of metricIds ? alert.decomposeBy || [] : []) {
-    if (!(logMetricsById.get(alert.metricId).grouping || []).includes(label)) {
-      problems.push(`decomposeBy ${label}: ${alert.metricId} does not emit it in grouping`);
+  if (alert.metricIds) {
+    if (alert.metricId !== undefined) problems.push('metricId and metricIds are mutually exclusive');
+    if (ids.length < 2 || ids.length !== alert.metricIds.length) {
+      problems.push('metricIds must list at least two known log aggregates');
+    }
+  }
+  for (const label of alert.decomposeBy || []) {
+    for (const id of ids) {
+      if (!(logMetricsById.get(id).grouping || []).includes(label)) {
+        problems.push(`decomposeBy ${label}: ${id} does not emit it in grouping`);
+      }
     }
   }
   return problems;
@@ -509,6 +528,22 @@ test('alerts over log aggregates read their own aggregate and filter only by lab
   ]) {
     assert.notDeepEqual(alertProblems({ ...storage, metricSelector }), [], metricSelector);
   }
+
+  // An alert over two aggregates (#124): its query must read exactly the aggregates in metricIds.
+  const schedule = config.alerts.find(item => item.id === 'zvenfit_schedule_runtime_errors');
+  assert.deepEqual(alertProblems(schedule), []);
+  const [first, second] = schedule.metricIds;
+  assert.deepEqual(alertProblems({ ...schedule, metricIds: [second, first] }), []);
+  for (const metricSelector of [
+    schedule.metricSelector.replace(second, first),
+    schedule.metricSelector.replace('|zvenfit_schedule_error_fields_1m', ''),
+    schedule.metricSelector.replace('zvenfit_schedule_error_fields_1m', 'zvenfit_schedule_client_cancellations_5m'),
+  ]) {
+    assert.notDeepEqual(alertProblems({ ...schedule, metricSelector }), [], metricSelector);
+  }
+  assert.notDeepEqual(alertProblems({ ...schedule, metricIds: [first, second, 'unknown'] }), []);
+  assert.notDeepEqual(alertProblems({ ...schedule, metricId: first }), []);
+  assert.notDeepEqual(alertProblems({ ...schedule, decomposeBy: ['resource_id'] }), []);
 });
 
 test('log metric selectors filter each label once and only by labels verified for their source', () => {
@@ -517,7 +552,17 @@ test('log metric selectors filter each label once and only by labels verified fo
   // added here once its records are found in raw logs.
   const verifiedLabels = {
     // level: system lines of the schedule function, the 25.11 cancellation found with source="system", level="ERROR" (#123).
-    'serverless-functions-log': ['project', 'cluster', 'service', 'resource_id', 'source', 'level', 'message'],
+    'serverless-functions-log': [
+      'project',
+      'cluster',
+      'service',
+      'resource_id',
+      'source',
+      'level',
+      'message',
+      // Checked in search and in a counter on staging, 22.12.2026 (#121).
+      'meta.stream_name',
+    ],
     'platform-runtime': ['project', 'cluster', 'service', 'resource_type', 'resource_id', 'level', 'message'],
   };
   const unverified = metric =>
@@ -589,7 +634,7 @@ test('every alert references a metric and is documented', () => {
   const alertIds = new Set();
 
   for (const alert of config.alerts) {
-    const hasLogMetric = alert.metricId && metricIds.has(alert.metricId);
+    const hasLogMetric = (alert.metricIds || [alert.metricId]).some(id => id && metricIds.has(id));
     const hasPlatformMetric = typeof alert.metricSelector === 'string';
     const hasMetricQueries = Array.isArray(alert.queries) && alert.queries.length > 0;
 
@@ -655,7 +700,7 @@ test('anti-spam and accepted lead volume thresholds are explicit', () => {
 
 test('count-sensitive and caught application alerts use the log aggregate pipeline', () => {
   const metricIds = new Set(config.logMetrics.map(metric => metric.id));
-  const logAlerts = config.alerts.filter(alert => metricIds.has(alert.metricId));
+  const logAlerts = config.alerts.filter(alert => (alert.metricIds || [alert.metricId]).some(id => metricIds.has(id)));
 
   assert.deepEqual(logAlerts.map(alert => alert.id), [
     'zvenfit_lead_storage_errors',
@@ -778,14 +823,19 @@ test('lead health alerts select the same canonical taxonomy emitted by the funct
 const SCHEDULE_FUNCTION_ID = 'd4e80noc1hjn2g8u0beq';
 const SCHEDULE_RUNTIME_SELECTOR =
   '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message!=*"Code: 499"}';
+const SCHEDULE_ERROR_FIELDS_SELECTOR =
+  '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level!="ERROR", message=*"errorType|errorMessage"}';
 const SCHEDULE_CANCELLATION_SELECTOR =
   '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4e80noc1hjn2g8u0beq", source="system", level="ERROR", message=*"Code: 499"}';
 
 // Conditions of a Monium log selector with the meaning the schedule selectors rely on (#123): `=` — glob over the
 // whole value (`*`, `?`, alternatives `a|b`; the docs do not state its letter case, the model compares exactly and no
-// assertion relies on it), `!=` — its negation, `=*` — substring in any letter case, `!=*` — its negation. Any other
-// operator, quoting or token fails the parse, and so does `=*` outside message and meta.* or with a glob substring
-// (documented, not modelled).
+// assertion relies on it), `!=` — its negation, `=*` — substring in any letter case, `!=*` — its negation. In `=*`
+// the model reads `|` as alternative substrings. On the stand 18.12.2026 (#124) a copy with
+// message=*"errorType|errorMessage" counted lines with both fields and without that literal text, so `|` is not a
+// literal; that one field is enough is an assumption of the model, not observed. Any other operator,
+// quoting or token fails the parse, and so does `=*` outside message and meta.* or with a `*`/`?` glob or a `|` in
+// `!=*` (not modelled).
 function parseLogSelector(selector) {
   const body = /^\{(.*)\}$/s.exec(selector)?.[1];
   if (body === undefined) throw new Error(`not a log selector: ${selector}`);
@@ -794,7 +844,10 @@ function parseLogSelector(selector) {
     const match = /^\s*([\w.-]+)\s*(!=\*|=\*|!=|=)\s*"([^"]*)"\s*(?:,|$)/.exec(rest);
     if (!match) throw new Error(`unsupported condition in ${selector}: ${rest.trim()}`);
     const [, label, operator, value] = match;
-    if (operator.endsWith('*') && (!/^(message|meta\..+)$/.test(label) || /[*?|]/.test(value))) {
+    if (
+      operator.endsWith('*') &&
+      (!/^(message|meta\..+)$/.test(label) || /[*?]/.test(value) || (operator === '!=*' && value.includes('|')))
+    ) {
       throw new Error(`substring condition outside the model in ${selector}: ${rest.trim()}`);
     }
     conditions.push({ label, operator, value });
@@ -808,7 +861,9 @@ function parseLogSelector(selector) {
 function matchesLogSelector(selector, record) {
   return parseLogSelector(selector).every(({ label, operator, value }) => {
     if (!Object.hasOwn(record, label)) throw new Error(`the record has no label ${label}`);
-    const contains = record[label].toLowerCase().includes(value.toLowerCase());
+    const contains = value
+      .split('|')
+      .some(part => record[label].toLowerCase().includes(part.toLowerCase()));
     return {
       '=': globMatches(value, record[label]),
       '!=': !globMatches(value, record[label]),
@@ -829,11 +884,14 @@ test('runtime multialert covers every production function and keeps schedule can
   const cancellationMetric = config.logMetrics.find(
     metric => metric.id === 'zvenfit_schedule_client_cancellations_5m',
   );
+  const errorFieldsMetric = config.logMetrics.find(metric => metric.id === 'zvenfit_schedule_error_fields_1m');
 
-  assert.match(generalRuntimeAlert.metricSelector, /name="functions_errors"/);
-  assert.match(generalRuntimeAlert.metricSelector, /resource_id="zvenfit-telegram-lead\|/);
-  assert.match(generalRuntimeAlert.metricSelector, /zvenfit-fitbase-schedule/);
-  assert.match(generalRuntimeAlert.metricSelector, /zvenfit-site-traffic/);
+  // The runtime alert keeps the console text verbatim (spaces around "="), so match on the compacted form.
+  const generalRuntimeSelector = generalRuntimeAlert.metricSelector.replace(/ = /g, '=');
+  assert.match(generalRuntimeSelector, /name="functions_errors"/);
+  assert.match(generalRuntimeSelector, /resource_id="zvenfit-telegram-lead\|/);
+  assert.match(generalRuntimeSelector, /zvenfit-fitbase-schedule/);
+  assert.match(generalRuntimeSelector, /zvenfit-site-traffic/);
   assert.equal(generalRuntimeAlert.aggregation, 'max');
   assert.equal(generalRuntimeAlert.scope, 'production-functions');
   assert.deepEqual(generalRuntimeAlert.decomposeBy, ['resource_id']);
@@ -846,8 +904,8 @@ test('runtime multialert covers every production function and keeps schedule can
     generalRuntimeAlert.notificationChannelIds,
     config.notificationPolicy.channelIds,
   );
-  assert.doesNotMatch(generalRuntimeAlert.metricSelector, /cdn-analytics/);
-  assert.doesNotMatch(generalRuntimeAlert.metricSelector, /resource_id="d4e/);
+  assert.doesNotMatch(generalRuntimeSelector, /cdn-analytics/);
+  assert.doesNotMatch(generalRuntimeSelector, /resource_id="d4e/);
 
   assert.match(throttlesAlert.metricSelector, /name="functions_throttles"/);
   for (const resourceId of [
@@ -873,6 +931,17 @@ test('runtime multialert covers every production function and keeps schedule can
     grouping: [],
     synthetic: false,
   });
+  // The second branch (#124): system lines of any level but ERROR with the error fields of the platform. On the stand
+  // 14.12.2026 a timeout and an out-of-memory stop wrote only such INFO lines, without a system ERROR.
+  assert.deepEqual(errorFieldsMetric, {
+    id: 'zvenfit_schedule_error_fields_1m',
+    sourceType: 'serverless-functions-log',
+    selector: SCHEDULE_ERROR_FIELDS_SELECTOR,
+    aggregation: 'count',
+    window: '1m',
+    grouping: [],
+    synthetic: false,
+  });
   assert.deepEqual(cancellationMetric, {
     id: 'zvenfit_schedule_client_cancellations_5m',
     sourceType: 'serverless-functions-log',
@@ -893,9 +962,11 @@ test('runtime multialert covers every production function and keeps schedule can
   assert.deepEqual(scheduleRuntimeAlert, {
     id: 'zvenfit_schedule_runtime_errors',
     displayName: 'ZvenFit · Расписание: серверные ошибки',
-    metricId: 'zvenfit_schedule_runtime_errors_1m',
+    // Two series without a sum, max over 5 minutes, relaxed policy application (#124, B2 on the stand 18.12.2026):
+    // under the strict one an empty series of the other branch turns the evaluation OK.
+    metricIds: ['zvenfit_schedule_runtime_errors_1m', 'zvenfit_schedule_error_fields_1m'],
     metricSelector:
-      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_runtime_errors_1m"}',
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_schedule_runtime_errors_1m|zvenfit_schedule_error_fields_1m"}',
     aggregation: 'max',
     operator: '>',
     warning: 0,
@@ -903,6 +974,7 @@ test('runtime multialert covers every production function and keeps schedule can
     window: '5m',
     delay: '3m',
     noData: 'OK',
+    relaxedPolicy: true,
     labels: scheduleLabels,
   });
   assert.deepEqual(cancellationAlert, {
@@ -951,6 +1023,8 @@ test('selector evaluator reproduces the console check of the 25.11 cancellation 
   assert.equal(matchesLogSelector('{message!="Code: 499"}', line), true);
   assert.equal(matchesLogSelector('{message=*"code: 499 message"}', line), true);
   assert.equal(matchesLogSelector('{message!=*"CODE: 499"}', line), false);
+  assert.equal(matchesLogSelector('{message=*"x|code: 499"}', line), true);
+  assert.equal(matchesLogSelector('{message=*"x|y"}', line), false);
   for (const selector of [
     '{message=="x"}',
     '{message!=="x"}',
@@ -968,6 +1042,51 @@ test('selector evaluator reproduces the console check of the 25.11 cancellation 
     assert.throws(() => parseLogSelector(selector), Error, selector);
   }
   assert.throws(() => matchesLogSelector('{level="ERROR"}', { message: 'x' }), /no label level/);
+});
+
+test('the second schedule branch counts system lines with error fields that are not system ERROR lines', () => {
+  const runtime = config.logMetrics.find(item => item.id === 'zvenfit_schedule_runtime_errors_1m').selector;
+  const fields = config.logMetrics.find(item => item.id === 'zvenfit_schedule_error_fields_1m').selector;
+  const cancellations = config.logMetrics.find(item => item.id === 'zvenfit_schedule_client_cancellations_5m').selector;
+  // Synthetic lines with made-up request IDs. On the stand (#124, 18.12.2026) a timeout wrote only an INFO line with
+  // errorMessage, an out-of-memory stop wrote it next to a system ERROR, a too long response only the ERROR.
+  const line = (message, labels = {}) => ({
+    project: 'folder__b1ge1e4iopttj79hfdfm',
+    cluster: 'default',
+    service: '__serverless-functions__',
+    resource_id: SCHEDULE_FUNCTION_ID,
+    source: 'system',
+    level: 'INFO',
+    message,
+    ...labels,
+  });
+  const withMessage = '{"errorMessage":"execution timeout exceeded","errorType":"Timeout"}';
+  const RUNTIME = [true, false, false];
+  const FIELDS = [false, true, false];
+  const NONE = [false, false, false];
+  const cases = [
+    ['INFO with errorMessage and errorType', line(withMessage), FIELDS],
+    // One field only: not observed on the stand, the model's reading of `|` (see parseLogSelector).
+    ['INFO with errorMessage only', line('{"errorMessage":"user code crashed"}'), FIELDS],
+    ['INFO with errorType only', line('{"errorType":"Error"}'), FIELDS],
+    ['WARN with errorMessage', line(withMessage, { level: 'WARN' }), FIELDS],
+    ['system ERROR with errorMessage', line(withMessage, { level: 'ERROR' }), RUNTIME],
+    [
+      'system ERROR Code: 502',
+      line('ERROR RequestID: 6f1d0c2a-0000-4000-8000-000000000007 Code: 502', { level: 'ERROR' }),
+      RUNTIME,
+    ],
+    ['system START', line('START RequestID: 6f1d0c2a-0000-4000-8000-000000000008'), NONE],
+    ['application line with errorMessage', line(withMessage, { source: 'user' }), NONE],
+    ['another function', line(withMessage, { resource_id: 'd4ea7c6tcac97hu62rab' }), NONE],
+  ];
+  for (const [name, record, expected] of cases) {
+    assert.deepEqual(
+      [runtime, fields, cancellations].map(selector => matchesLogSelector(selector, record)),
+      expected,
+      name,
+    );
+  }
 });
 
 test('schedule aggregates count a client cancellation only as a cancellation and other system errors only as runtime errors', () => {
@@ -1043,7 +1162,11 @@ test('docs show the schedule system-line selectors verbatim and pin the producti
     operationsDocs,
   )?.[1];
   assert.equal(runbookId, SCHEDULE_FUNCTION_ID);
-  for (const metricId of ['zvenfit_schedule_runtime_errors_1m', 'zvenfit_schedule_client_cancellations_5m']) {
+  for (const metricId of [
+    'zvenfit_schedule_runtime_errors_1m',
+    'zvenfit_schedule_error_fields_1m',
+    'zvenfit_schedule_client_cancellations_5m',
+  ]) {
     const metric = config.logMetrics.find(item => item.id === metricId);
     assert.deepEqual(
       parseLogSelector(metric.selector).filter(item => item.label === 'resource_id'),
@@ -1055,7 +1178,7 @@ test('docs show the schedule system-line selectors verbatim and pin the producti
       operationsDocs.includes(metric.selector),
       `docs/monitoring-operations.md shows another ${metricId} selector`,
     );
-    const alert = config.alerts.find(item => item.metricId === metricId);
+    const alert = config.alerts.find(item => (item.metricIds || [item.metricId]).includes(metricId));
     assert.ok(monitoringDocs.includes(alert.metricSelector), `docs/monitoring.md shows another ${alert.id} query`);
   }
   // The selectors before #123 read service="default" with resource_type and found nothing.
@@ -1352,6 +1475,32 @@ test('production log source and retention are explicit', () => {
   });
 });
 
+test('page views have one total counter and one exact counter per traffic class', () => {
+  const total = config.logMetrics.find(item => item.id === 'zvenfit_site_page_views_5m');
+  const expected = {
+    events: ['site_page_view'],
+    sourceType: 'serverless-functions-log',
+    aggregation: 'count',
+    window: '5m',
+    grouping: [],
+    synthetic: false,
+  };
+
+  assert.deepEqual(total, { id: total.id, selector: total.selector, ...expected });
+  assert.equal(
+    total.selector,
+    '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="site_page_view", resource_id="d4e78qoqhjlgnpo9l5d8"}',
+  );
+  for (const trafficClass of config.trafficAnalytics.trafficClasses) {
+    const id = `zvenfit_site_page_views_${trafficClass}_5m`;
+    assert.deepEqual(
+      config.logMetrics.find(item => item.id === id),
+      { id, selector: total.selector.replace(/\}$/, `, meta.stream_name="${trafficClass}"}`), ...expected },
+    );
+  }
+  assert.equal(config.logMetrics.filter(item => item.selector?.includes('message="site_page_view"')).length, 5);
+});
+
 test('technical traffic analytics uses a stateless page-view log and built-in edge metrics', () => {
   const metric = config.logMetrics.find(item => item.id === 'zvenfit_site_page_views_by_class_5m');
 
@@ -1437,6 +1586,147 @@ test('traffic runtime errors page through the shared multialert and legacy state
     'Трафик: технические сессии людей',
   ]);
   assert.match(monitoringDocs, /zvenfit-site-traffic.*zvenfit_function_runtime_errors/is);
+});
+
+test('only the shared runtime-error alert and the schedule runtime alert use relaxed policy application', () => {
+  // #124 (18.12.2026): relaxed policy application for zvenfit_function_runtime_errors; query, decomposition,
+  // max over 5 minutes, 30 s delay, thresholds and notifications stay as they were.
+  const runtimeAlert = config.alerts.find(alert => alert.id === 'zvenfit_function_runtime_errors');
+  assert.equal(runtimeAlert.relaxedPolicy, true);
+  assert.deepEqual(
+    config.alerts.filter(alert => Object.prototype.hasOwnProperty.call(alert, 'relaxedPolicy')).map(alert => alert.id),
+    ['zvenfit_function_runtime_errors', 'zvenfit_schedule_runtime_errors'],
+  );
+  assert.equal(
+    runtimeAlert.metricSelector,
+    '{project = "folder__b1ge1e4iopttj79hfdfm", service = "__serverless-functions__", cluster = "default", ' +
+      'name = "functions_errors", resource_id = "zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic"}',
+  );
+  const { aggregation, operator, warning, alarm, window, delay, noData, level, decomposeBy, groupNotifications } =
+    runtimeAlert;
+  assert.deepEqual(
+    { aggregation, operator, warning, alarm, window, delay, noData, level, decomposeBy, groupNotifications },
+    {
+      aggregation: 'max',
+      operator: '>',
+      warning: 0,
+      alarm: 0.5,
+      window: '5m',
+      delay: '30s',
+      noData: 'OK',
+      level: 'CRITICAL',
+      decomposeBy: ['resource_id'],
+      groupNotifications: true,
+    },
+  );
+  assert.deepEqual(runtimeAlert.notificationChannelIds, ['zvenfit_telegram_alerts', 'zvenfit_email_alerts']);
+  assert.equal(runtimeAlert.notificationStatuses, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(runtimeAlert, 'repeatMinutes'), false);
+});
+
+// Cloud Functions metrics live in cluster="default", service="__serverless-functions__"
+// (https://yandex.cloud/ru/docs/functions/metrics). The explorer does not run the old form without a cluster
+// (service="serverless-functions"), and the panels on it were empty (#124, console 09.12 and 11.12.2026).
+// resource_id carries the function name, not the cloud ID.
+const FUNCTION_NAMES = 'zvenfit-telegram-lead|zvenfit-fitbase-schedule|zvenfit-site-traffic';
+const functionMetricQuery = (name, spaced) =>
+  spaced
+    ? `{project = "${config.project}", cluster = "default", service = "__serverless-functions__", name = "${name}", resource_id = "${FUNCTION_NAMES}"}`
+    : `{project="${config.project}", cluster="default", service="__serverless-functions__", name="${name}", resource_id="${FUNCTION_NAMES}"}`;
+
+test('Cloud Functions panels and the runtime multialert read the platform metrics service', () => {
+  const charts = dashboardExport.widgets.filter(widget => widget.multiSourceChart);
+  const panels = new Map(charts.map(widget => [widget.multiSourceChart.title, widget.multiSourceChart]));
+  assert.equal(panels.size, charts.length, 'chart titles are not unique');
+  const expected = {
+    'Cloud Functions: ошибки': 'functions_errors',
+    'Cloud Functions: ограничения запуска': 'functions_throttles',
+    'Cloud Functions: максимум ожидания в очереди': 'functions_max_queue_duration',
+    'Cloud Functions: одновременные вызовы': 'functions_inflight',
+    'Cloud Functions: максимум памяти': 'functions_max_memory',
+  };
+  for (const [title, name] of Object.entries(expected)) {
+    const panel = panels.get(title);
+    assert.ok(panel, `${title} is missing`);
+    assert.deepEqual(
+      panel.targets.map(target => target.query),
+      [functionMetricQuery(name, true)],
+      title,
+    );
+    // A hidden query leaves the chart as empty as the old form did.
+    assert.deepEqual(panel.targets.map(target => target.hidden), [false], `${title}: hidden query`);
+  }
+  // Labelled seconds: the metrics reference says milliseconds, but a raw point (0.00004458) matches the REPORT
+  // Queuing Duration (0.045 ms) of an isolated call of the same version only as seconds (16.12.2026,
+  // docs/monitoring.md).
+  assert.equal(
+    panels.get('Cloud Functions: максимум ожидания в очереди').visualizationSettings.yaxisSettings.left.title,
+    'с',
+  );
+  for (const title of [
+    'Cloud Functions: максимум ожидания в очереди',
+    'Cloud Functions: одновременные вызовы',
+    'Cloud Functions: максимум памяти',
+  ]) {
+    assert.match(panels.get(title).description, /\S/, `${title} has no reading note`);
+  }
+  // Max Memory Used in REPORT is documented for Node.js as the reading at the start of the request, not a peak.
+  assert.doesNotMatch(panels.get('Cloud Functions: максимум памяти').description, /Память одного вызова/);
+  assert.match(panels.get('Cloud Functions: максимум памяти').description, /на начало выполнения запроса/);
+
+  const runtimeAlert = config.alerts.find(alert => alert.id === 'zvenfit_function_runtime_errors');
+  assert.equal(config.dashboard.runtimeErrors.metricSelector, functionMetricQuery('functions_errors', false));
+  // Git keeps the alert query verbatim as the console stores it (runbook, 14.12.2026), so the drift-check compares it
+  // equal; its conditions are the reference form's. docs/monitoring.md shows the same text.
+  const conditions = selector =>
+    parseSelector(selector)
+      .map(({ label, operator, value }) => `${label}${operator}${value}`)
+      .sort();
+  const operationsDocs = fs.readFileSync(path.join(ROOT, 'docs/monitoring-operations.md'), 'utf8');
+  const consoleQuery = /Его запрос в консоли [\d.]+:\n\n```text\n(\{[^\n]*\})\n```/.exec(operationsDocs)?.[1];
+  assert.ok(consoleQuery, 'docs/monitoring-operations.md does not record the console query');
+  assert.equal(runtimeAlert.metricSelector, consoleQuery);
+  assert.deepEqual(conditions(runtimeAlert.metricSelector), conditions(functionMetricQuery('functions_errors', false)));
+  assert.ok(monitoringDocs.includes(runtimeAlert.metricSelector), 'docs/monitoring.md shows another runtime query');
+  // Rule fields compared with the console on 14.12.2026.
+  const verified = ['aggregation', 'operator', 'warning', 'alarm', 'window', 'delay', 'noData', 'level'];
+  assert.deepEqual(Object.fromEntries(verified.map(key => [key, runtimeAlert[key]])), {
+    aggregation: 'max',
+    operator: '>',
+    warning: 0,
+    alarm: 0.5,
+    window: '5m',
+    delay: '30s',
+    noData: 'OK',
+    level: 'CRITICAL',
+  });
+
+  // Still on the old form, outside this change: p95 (#126); trigger errors (no error series in a month, checked
+  // on a stand in step 10 of #124); the throttles alert (it finds its series, see docs/monitoring.md).
+  const oldForm = /service ?= ?"serverless-functions"/;
+  // Every place a metric query lives: chart targets, desired-state dashboard entries, alert selectors and queries.
+  const remaining = [
+    ...charts.flatMap(widget =>
+      widget.multiSourceChart.targets.map(target => [widget.multiSourceChart.title, target.query]),
+    ),
+    ...Object.entries(config.dashboard).flatMap(([key, entry]) =>
+      [entry?.query, entry?.metricSelector].filter(Boolean).map(query => [`dashboard.${key}`, query]),
+    ),
+    ...config.alerts.flatMap(alert => [
+      [alert.id, alert.metricSelector || ''],
+      ...(alert.queries || []).map(query => [alert.id, query.query]),
+    ]),
+  ]
+    .filter(([, query]) => oldForm.test(query))
+    .map(([name]) => name)
+    .sort();
+  assert.deepEqual(remaining, [
+    'Cloud Functions: длительность p95',
+    'Retry-trigger и rate limiter: ошибки',
+    'dashboard.functionDurationP95',
+    'zvenfit_function_throttles',
+    'zvenfit_retry_trigger_errors',
+  ]);
 });
 
 test('every log selector is isolated by repository and environment', () => {
