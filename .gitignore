@@ -23,7 +23,6 @@ npm-debug.log*
 Thumbs.db
 
 # IDE (user-specific)
-.cursor/
 .idea/
 .vscode/
 .settings/
@@ -36,4 +35,6 @@ Thumbs.db
 sa-key.json
 
 # Local agent tooling
+.claude/
+.cursor/
 .agents
