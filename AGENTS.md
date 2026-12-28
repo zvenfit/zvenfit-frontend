@@ -75,6 +75,9 @@
   module: the built file name follows the source bytes, not the minifier.
 - **Backend:** 4 TypeScript Yandex Cloud Functions in `functions/` (compiled to CommonJS): `lead-intake`, `fitbase-schedule`, `site-traffic`, `staging-authorizer`
 - **CI:** `quality.yml` checks pull requests in one job, `quality` (lint, tests, `astro check`, production-like and staging builds with `check-routes` and `check-build`). `main.yml` (**Release**) runs on every push to `main`: staging deploy → E2E from `zvenfit-autotests` → production deploy (functions → build → S3 → smoke) → release tag; production is skipped unless E2E passes. An emergency dispatch with `skip_staging` and a `reason` deploys production without staging. `staging.yml` re-runs staging and E2E manually without a release. All deploys share `_deploy-environment.yml` and the `deploy` concurrency group.
+- **Assets bucket:** The site loads trainer photos, fonts and other static files
+  from the `zvenfit` bucket. CI does not update this bucket. Change its contents
+  only when the user explicitly requests or approves the change.
 
 TypeScript is used for Cloud Functions, Astro frontmatter, endpoints and the
 `src/lib` helpers; the browser scripts remain classic vanilla JS until the
@@ -124,7 +127,8 @@ Local dev (npm run dev):
   astro dev :4173    ← pages and endpoints from src/
 ```
 
-The build renders the API URLs into endpoints:
+In browser scripts, read backend API URLs from the `window` properties set by the
+generated `/js/*-config.js` scripts for the current environment.
 
 - `src/pages/js/lead-config.js.ts` → `/js/lead-config.js` → `window.ZVENFIT_LEAD_API`
 - `src/pages/js/schedule-config.js.ts` → `/js/schedule-config.js` → `window.ZVENFIT_SCHEDULE_API`
@@ -325,7 +329,11 @@ Manual smoke:
 
 - Never commit tokens, SA keys, or real `.env*`
 - Never create a Lockbox secret without the user's explicit approval; it is a billable resource
-- Bot token / chat ID live only in Cloud Function env + GitHub Secrets
+- In production, keep the Telegram bot token, chat ID and Fitbase token in
+  GitHub Secrets and the corresponding Cloud Function environments.
+- In every environment, include only public values in HTML, browser JavaScript
+  and generated `/js/*-config.js` files, even when the values come from build
+  environment variables.
 - CORS origins: `ALLOWED_ORIGINS` in workflow and function env
 
 ## Brand constraints (do not override)

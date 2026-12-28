@@ -77,7 +77,7 @@ Agent guide: [`AGENTS.md`](AGENTS.md)
 
 ## Infra / DX
 
-- [x] `AGENTS.md` + `.cursor/rules/` for agent context
+- [x] Shared agent instructions in [`AGENTS.md`](AGENTS.md)
 - [x] `.env.example` for local dev
 - [x] `npm run lint` — lint `src/` + `functions`
 - [x] `npm run test:build` — build smoke check

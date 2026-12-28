@@ -23,6 +23,7 @@ npm-debug.log*
 Thumbs.db
 
 # IDE (user-specific)
+.cursor/
 .idea/
 .vscode/
 .settings/
@@ -33,11 +34,6 @@ Thumbs.db
 *.pem
 *-key.json
 sa-key.json
-
-# Cursor — track shared rules, ignore local IDE state
-.cursor/*
-!.cursor/rules/
-!.cursor/rules/**
 
 # Local agent tooling
 .agents
