@@ -1,0 +1,16 @@
+---
+import cookieNotice from '../scripts/cookie-notice.js?url';
+---
+<aside class="cookie-notice" data-cookie-consent aria-label="Уведомление о cookie" hidden>
+  <div class="cookie-notice__content">
+    <strong class="cookie-notice__title"><span aria-hidden="true">🍪</span>Мы используем cookie</strong>
+    <p><span role="link" aria-disabled="true">Cookie и похожие технологии</span> помогают сайту работать, а нам — анализировать посещаемость.</p>
+  </div>
+  <button type="button" class="cookie-notice__accept" data-cookie-dismiss="remember">Принять</button>
+  <button type="button" class="cookie-notice__close" data-cookie-dismiss="page" aria-label="Закрыть уведомление">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <path d="M4 4l8 8m0-8-8 8" />
+    </svg>
+  </button>
+</aside>
+<script src={cookieNotice} defer is:inline></script>
