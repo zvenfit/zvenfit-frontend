@@ -398,6 +398,50 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
   Обновить описания графиков в `docs/monitoring.md` и `knowledge-base/dashboards.md`,
   а также тесты графиков и `dashboard.runtimeErrors.metricSelector`. Проверки алерта сохранить.
 
+### Графики просмотров страниц: откат
+
+Для правки двух `query` из [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121):
+**Просмотры страниц за 5 минут** и **Просмотры страниц по классам трафика**. Команда отката
+из [Панели Cloud Functions](#панели-cloud-functions) эти графики не сравнивает.
+`p1.json` — экспорт **Без diff** до правки, `p2.json` — после сохранения и перезагрузки
+панели. Нет `p2.json` — взять файл панели согласованного коммита, записанного в #120
+(`git show <SHA>:scripts/monitoring.dashboard.json > p2.json`). Нет ни снимка, ни SHA или
+нет `p1.json` — не откатывать, разобрать в #120.
+
+1. Если панель уже освобождена, снова взять её в
+   [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120). Свежий экспорт
+   **Без diff** (`p2r.json`) сравнить с применённым состоянием:
+
+   ```bash
+   v='["Просмотры страниц за 5 минут", "Просмотры страниц по классам трафика"] as $n | [.widgets[].multiSourceChart? // empty | select(.title as $t | $n | index($t)) | {title, query: [.targets[].query]}] | sort_by(.title) | if map(.title) == $n then . else error("нужен ровно один график с каждым названием") end'
+   jq -eS "$v" p2.json > a.json && jq -eS "$v" p2r.json > b.json && diff a.json b.json; echo "exit=$?"
+   ```
+
+   `exit=0` — продолжать. `exit=1` — запрос изменили после применения, `exit=5` — графика
+   нет, он повторяется или файл не читается как JSON. При любом коде,
+   кроме `0`, не откатывать, diff разобрать в #120.
+2. Значения для возврата — `jq "$v | .[] | .title, .query[]" p1.json` (строки уже
+   экранированы для JSON). В **Настройки → JSON** вернуть только эти два `query`;
+   во встроенном diff ровно две изменённые строки, затем **Применить**. `p1.json` целиком не загружать: пропали бы более поздние правки соседних
+   графиков.
+3. До **Сохранить** — во второй вкладке свежий экспорт **Без diff** рабочей панели
+   (`p2s.json`) сравнить с `p2r.json`:
+
+   ```bash
+   f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+   jq -eS "$f" p2r.json > a.json && jq -eS "$f" p2s.json > b.json && diff a.json b.json; echo "exit=$?"
+   ```
+
+   `exit=0` — **Сохранить**. Иначе не сохранять, diff в #120.
+4. Перезагрузить панель, экспорт — `p3.json`. Команда п. 1 с `p1.json` вместо `p2.json` и
+   `p3.json` вместо `p2r.json` даёт `exit=0`; команда п. 3 для `p2r.json` и `p3.json`
+   показывает только два `query`. Освободить панель в #120.
+
+После отката оба графика снова читают прежнюю метрику `zvenfit_site_page_views_by_class_5m`
+и пусты. Если её уже удалили, откат не нужен: исправлять запросы новых счётчиков.
+Ветку с панелью после отката не сливать. Если она уже слита — отдельным PR вернуть в Git эти
+`query`, `trafficAnalytics` в `scripts/monitoring.config.json`, описания графиков и тесты.
+
 ### Упрощённая политика alert ошибок выполнения
 
 Решение [#124](https://github.com/zvenfit/zvenfit-frontend/issues/124): у `zvenfit_function_runtime_errors` «Применение политик» —
