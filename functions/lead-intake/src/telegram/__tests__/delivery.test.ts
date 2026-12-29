@@ -25,7 +25,7 @@ test('Telegram networking prefers IPv4 for Yandex Cloud Functions', () => {
   assert.equal(getDefaultResultOrder(), 'ipv4first');
 });
 
-test('message includes the stable lead id and selected attribution fields', () => {
+test('legacy_queue_delivery_omits_utm and retains the stable lead id', () => {
   const message = buildMessage({
     leadId: LEAD_ID,
     createdAt: new Date('2026-08-08T12:00:00.000Z'),
@@ -39,7 +39,7 @@ test('message includes the stable lead id and selected attribution fields', () =
 
   assert.match(message, new RegExp(`ID: ${LEAD_ID}`));
   assert.match(message, /Телеграм: @anna/);
-  assert.match(message, /source: direct/);
+  assert.doesNotMatch(message, /Маркировка|source: direct/);
 });
 
 test('Telegram timeout is configurable and capped below the function timeout', () => {

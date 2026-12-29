@@ -1,11 +1,10 @@
 ---
-import Analytics from '../../components/Analytics.astro';
 import Menu from '../../components/Menu.astro';
 import Base from '../../layouts/Base.astro';
 
 export const sitemap = { updated: '2026-07-06', changefreq: 'weekly', priority: '0.85' };
 ---
-<Base title="Акции ZvenFit — скидки и спецпредложения в Звенигороде" description="Все акции фитнес-клуба ZvenFit: скидка 15% за приложение, пробная тренировка 1000₽, рассрочка 0%, скидка на две карты. Звенигород." gtm="bare">
+<Base title="Акции ZvenFit — скидки и спецпредложения в Звенигороде" description="Все акции фитнес-клуба ZvenFit: скидка 15% за приложение, пробная тренировка 1000₽, рассрочка 0%, скидка на две карты. Звенигород." cookieFooter>
   <div class="grain-overlay"></div>
   <Menu variant="plain" logoLabel="ZvenFit — на главную" secondary={{"label":"оставить заявку","href":"/forma-dlya-zayavki/","block":4}} />
   <div data-hover="false" data-delay="0" class="dropdown2 w-dropdown">
@@ -79,6 +78,4 @@ export const sitemap = { updated: '2026-07-06', changefreq: 'weekly', priority: 
     </div>
     <p class="promos-hub__footnote">* Условия акций могут меняться. Актуальность уточняйте у&nbsp;администратора на&nbsp;ресепшене или&nbsp;по&nbsp;телефону <a href="tel:+79253082323">+7 (925) 308-23-23</a>.</p>
   </section>
-  <Fragment slot="scripts">
-  <Analytics placement="body" gtm="bare" />
-</Fragment></Base>
+</Base>

@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { FRAME } = require('./check-build.cjs');
 const path = require('node:path');
 
 const distDir = path.resolve(__dirname, '../dist');
@@ -30,13 +31,13 @@ for (const htmlPath of htmlFiles) {
   if (!html.includes('<meta name="robots" content="noindex, nofollow">')) {
     throw new Error(`check-staging-build: ${relativePath} is missing noindex, nofollow`);
   }
-  if (
+  if (relativePath !== FRAME && (
     html.includes('ZvenFit: VK + Yandex Metrika') ||
     html.includes('mc.yandex.ru/metrika') ||
     html.includes('top-fwz1.mail.ru') ||
     html.includes('googletagmanager.com') ||
     html.includes('GTM-')
-  ) {
+  )) {
     throw new Error(`check-staging-build: ${relativePath} contains production analytics`);
   }
 }
@@ -61,4 +62,4 @@ if (!trafficConfig.includes('https://staging.zvenfit.ru/api/traffic')) {
 }
 
 console.log(`check-staging-build: ${htmlFiles.length} protected HTML file(s) verified`);
-console.log('check-staging-build: production analytics disabled and same-origin APIs verified');
+console.log('check-staging-build: no eager analytics and same-origin APIs verified');

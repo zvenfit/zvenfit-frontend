@@ -187,7 +187,6 @@ http
           service: payload.service || 'missing',
           has_name: Boolean(payload.name),
           has_phone: Boolean(payload.phone),
-          has_utm: Boolean(payload.utm && Object.keys(payload.utm).length > 0),
         });
         console.log('---');
 

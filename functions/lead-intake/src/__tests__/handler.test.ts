@@ -92,7 +92,7 @@ function readJson(body: string): Record<string, unknown> {
   return JSON.parse(body) as Record<string, unknown>;
 }
 
-test('POST preserves the accepted lead when another worker owns delivery', async () => {
+test('legacy_lead_with_utm_keeps_success_without_utm: POST preserves the accepted lead when another worker owns delivery', async () => {
   const calls: Call[] = [];
   const store: StoreMock = {
     async saveLead(lead) {
@@ -121,7 +121,7 @@ test('POST preserves the accepted lead when another worker owns delivery', async
   );
   assert.equal(telegramCalled, false);
   assert.equal(savedLead.telegramUsername, '@anna');
-  assert.deepEqual(savedLead.utm, { utm_source: 'direct' });
+  assert.deepEqual(savedLead.utm, {});
 });
 
 test('flushes metrics after asynchronous POST handling completes', async () => {

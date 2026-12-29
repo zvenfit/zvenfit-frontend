@@ -381,8 +381,17 @@ function compareStaging({ candidateProduction, candidateStaging, pages, report }
     });
     report.errors.push(...result.errors);
   }
-  const productionRoutes = listHtml(candidateProduction);
-  const stagingRoutes = listHtml(candidateStaging);
+  const { FRAME, checkFrame } = require('./check-build.cjs');
+  const productionHtml = listHtml(candidateProduction);
+  const stagingHtml = listHtml(candidateStaging);
+  if (productionHtml.includes(FRAME) || stagingHtml.includes(FRAME)) {
+    const frameErrors = [];
+    checkFrame(candidateProduction, pages, 'production', frameErrors, 'disabled');
+    checkFrame(candidateStaging, pages, 'staging', frameErrors, 'fixture');
+    report.check('cookie frame uses the correct profile in each build', frameErrors.length === 0, frameErrors.join('; '));
+  }
+  const productionRoutes = productionHtml.filter(file => file !== FRAME);
+  const stagingRoutes = stagingHtml.filter(file => file !== FRAME);
   report.check('both builds contain the same routes', JSON.stringify(productionRoutes) === JSON.stringify(stagingRoutes));
   report.check('both builds contain exactly the profile pages', JSON.stringify(productionRoutes) === JSON.stringify([...pages].sort()), productionRoutes.join(', '));
 
