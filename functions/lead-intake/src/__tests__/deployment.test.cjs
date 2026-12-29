@@ -162,3 +162,66 @@ test('the built fallback output writes one fixed line to stderr', () => {
     '{"level":"ERROR","message":"lead_intake_log_write_failed","event":"lead_intake_log_write_failed"}\n',
   );
 });
+
+// Stand (#124): the production handler and worker over fault adapters. Each
+// entrypoint must write the record its alert counts and nothing its neighbours count.
+const STAND_OUTCOMES = {
+  storage: { statusCode: 503, level: 'ERROR', event: 'lead_storage_error', errorCode: 'stand_storage_fault' },
+  telegram: {
+    statusCode: 200,
+    level: 'ERROR',
+    event: 'telegram_delivery_failed_permanently',
+    errorCode: 'stand_telegram_fault',
+    completed: true,
+  },
+  deferred: { statusCode: 200, level: 'WARN', event: 'retry_worker_deferred' },
+  none: { statusCode: 200, completed: true },
+};
+const STAND_ROOT = path.resolve(__dirname, '../../build-stand');
+
+test('each built stand entrypoint writes exactly the production records of its branch', () => {
+  for (const [name, expected] of Object.entries(STAND_OUTCOMES)) {
+    const { result, records, stderr } = invokeBuilt(path.join(STAND_ROOT, `entrypoints/stand-${name}.js`), {
+      event: { httpMethod: 'GET', headers: {}, body: '{"name":"caller-data"}' },
+      requestId: `stand-${name}`,
+      env: { NODE_ENV: 'stand' },
+    });
+    const events = [expected.event, expected.completed && 'retry_worker_completed'].filter(Boolean);
+
+    assert.equal(result.statusCode, expected.statusCode, name);
+    assert.deepEqual(
+      records.map(record => record.event),
+      events,
+      name,
+    );
+    assert.deepEqual(stderr, [], name);
+    for (const record of records) {
+      // Log metrics select by message, so it must equal the event name.
+      assert.equal(record.message, record.event, name);
+      assert.equal(record.environment, 'stand', name);
+      assert.equal(record.request_id, `stand-${name}`, name);
+    }
+    if (expected.event) {
+      assert.equal(records[0].level, expected.level, name);
+      assert.equal(records[0].error_code, expected.errorCode, name);
+    }
+    assert.doesNotMatch(JSON.stringify([result, records]), /caller-data|Стенд|\(900\)/, name);
+  }
+});
+
+test('the stand artifact has no YDB, Telegram or metrics client and its faults stay out of other artifacts', () => {
+  const standSource = javascriptSource(STAND_ROOT);
+
+  for (const directory of ['ydb', 'telegram', 'observability/metrics.js', 'observability/otel-transport.js']) {
+    assert.equal(fs.existsSync(path.join(STAND_ROOT, directory)), false, directory);
+  }
+  assert.doesNotMatch(
+    standSource,
+    /api\.telegram\.org|process\.env\.(TELEGRAM|YDB|MONIUM|STAND)_|@ydbjs|@opentelemetry/,
+  );
+  for (const root of ['../../build', '../../build-staging']) {
+    const directory = path.resolve(__dirname, root);
+    assert.equal(fs.existsSync(path.join(directory, 'composition/stand.js')), false, root);
+    assert.doesNotMatch(javascriptSource(directory), /stand_(storage|telegram|queue)_fault/, root);
+  }
+});

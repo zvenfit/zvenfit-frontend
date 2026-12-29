@@ -34,6 +34,11 @@ staging и E2E, и только после их успеха production. **Deplo
 `zvenfit-fitbase-schedule-stand`, см. [`monitoring-operations.md`](monitoring-operations.md#стенд-ошибок-расписания);
 после обеих проверок она удаляется.
 
+Для проверки алертов приёма заявок ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124))
+так же временно создаётся приватная функция `zvenfit-lead-intake-stand` без
+`functionInvoker`-привязок, см. [артефакты](backend-architecture.md#артефакты).
+После проверки она удаляется вместе с временными метриками и алертами.
+
 `scripts/validate-deployment-config.cjs` проверяет эту карту до cloud-команд.
 Staging не может получить production resource name или production backend artifact.
 

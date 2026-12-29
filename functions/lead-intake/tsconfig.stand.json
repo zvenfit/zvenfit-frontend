@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "build-stand"
+  },
+  "include": [
+    "src/entrypoints/stand-storage.ts",
+    "src/entrypoints/stand-telegram.ts",
+    "src/entrypoints/stand-deferred.ts",
+    "src/entrypoints/stand-none.ts"
+  ],
+  "exclude": ["build", "build-staging", "build-stand", "node_modules", "src/**/__tests__/**"]
+}

@@ -133,13 +133,31 @@ handler и логгер. `stand-timeout.js` ждёт 45 с — втрое дол
 укорочен), `stand-oom` удерживает не меньше 512 МБ буферов (в Linux — и
 резидентной памяти); в production и staging их нет.
 
+У `lead-intake` тоже есть **стенд** ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)):
+`build-stand/` (`npm run build:stand`), четыре entrypoint. Обработчик, воркер и имена
+событий те же, что в production; вместо YDB и Telegram — `src/adapters/fault/lead-faults.ts`,
+прямые метрики не отправляются:
+
+- `stand-storage` — заявка не сохранилась: HTTP 503, `lead_storage_error`;
+- `stand-telegram` — последняя попытка доставки не удалась:
+  `telegram_delivery_failed_permanently`, затем `retry_worker_completed`;
+- `stand-deferred` — очередь не прочиталась: `retry_worker_deferred`;
+- `stand-none` — обычный проход с пустой очередью: только `retry_worker_completed`.
+
+Содержимое запроса стенд не читает, данные заявки в нём постоянные и вымышленные.
+Выкладка — `STAND_FAULT=<исход> YC_FOLDER_ID=<каталог staging> scripts/deploy-lead-intake-stand.sh`.
+Скрипт отказывается работать с каталогом production, не создаёт функцию сам и не
+передаёт в неё секреты. Вызов — по тегу версии, как у
+[стенда расписания](monitoring-operations.md#стенд-ошибок-расписания).
+
 `tsconfig.build.json`, `tsconfig.staging.json` и `tsconfig.stand.json` начинают компиляцию с разных
 entrypoints. TypeScript добавляет только транзитивно достижимые модули.
 Artifact-тесты рекурсивно проверяют отсутствие запрещённых adapters, secrets и
 runtime mode flags в противоположной сборке.
 
 Deploy scripts принимают только `DEPLOYMENT_ENVIRONMENT=production|staging`
-(у `fitbase-schedule` ещё `stand`) и дополнительно проверяют access boundary:
+(у `fitbase-schedule` ещё `stand`; стенд `lead-intake` выкладывает отдельный скрипт)
+и дополнительно проверяют access boundary:
 
 - production → public Function + production artifact;
 - staging → private Function behind Gateway + staging artifact;
