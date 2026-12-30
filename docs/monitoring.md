@@ -410,6 +410,12 @@ drift-check по live-снимку. У созданной деплоем фун�
 Поле `meta.reason` обязательно: honeypot и слишком большое тело запроса не должны
 увеличивать именно эту метрику.
 
+Функция пишет в запись о превышении частоты ещё и `stream_name="rate_limit"`, у остальных
+причин этого поля нет. Monium хранит его в `meta.stream_name`, по нему счётчик отберёт
+записи после перехода на источник `__serverless-functions__`
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124)): там `reason` лежит внутри
+`meta.json_payload`, и отдельной метки `meta.reason` нет.
+
 ### 7. Persisted leads
 
 - ID: `zvenfit_leads_persisted_5m`

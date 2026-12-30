@@ -96,9 +96,13 @@ function recordStorageFailure(
   }
 }
 
+const RATE_LIMIT_REASON = 'rate_limit';
+
 function logBlockedSubmission(logger: LoggerLike, reason: string): void {
   const event = 'lead_submission_blocked';
-  logger.warn?.({ event, reason }, event);
+  // Monium keeps stream_name as meta.stream_name: the rate-limit counter will select by it on its new source (#124).
+  const stream = reason === RATE_LIMIT_REASON ? { stream_name: RATE_LIMIT_REASON } : {};
+  logger.warn?.({ event, ...stream, reason }, event);
 }
 
 async function persistLead(
@@ -119,7 +123,7 @@ async function persistLead(
     try {
       const allowed = await dependencies.rateLimiter({ sourceIp, now: dependencies.now(), logger });
       if (!allowed) {
-        logBlockedSubmission(logger, 'rate_limit');
+        logBlockedSubmission(logger, RATE_LIMIT_REASON);
 
         return jsonResponse(429, { ok: false, error: 'rate_limit_exceeded' }, headers);
       }
