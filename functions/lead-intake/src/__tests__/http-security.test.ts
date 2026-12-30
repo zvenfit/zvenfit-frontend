@@ -23,6 +23,7 @@ function postEvent(): HttpEvent {
 
 test('POST rejects CSRF and non-JSON requests before persistence', async () => {
   let saved = false;
+  const warnings: Record<string, unknown>[] = [];
   const store = {
     async saveLead() {
       saved = true;
@@ -30,7 +31,12 @@ test('POST rejects CSRF and non-JSON requests before persistence', async () => {
     },
   } as Partial<LeadStore> as LeadStore;
   const handler = _private.createHandler({
-    loggerFactory: () => ({ error() {} }),
+    loggerFactory: () => ({
+      error() {},
+      warn(fields) {
+        warnings.push(fields);
+      },
+    }),
     logFailureFallback: () => {},
     maxAttempts: () => 12,
     metricsFactory: () => ({ recordGauge() {}, async flush() {} }),
@@ -54,6 +60,8 @@ test('POST rejects CSRF and non-JSON requests before persistence', async () => {
     assert.equal('statusCode' in response && response.statusCode, status);
     assert.ok('body' in response && typeof response.body === 'string');
     assert.deepEqual(JSON.parse(response.body), { ok: false, error });
+    // stream_name marks only the rate limit (#124).
+    assert.deepEqual(warnings.splice(0), [{ event: 'lead_submission_blocked', reason: error }]);
   }
 
   assert.equal(saved, false);

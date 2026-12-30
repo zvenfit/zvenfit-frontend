@@ -424,7 +424,7 @@ test('POST rate-limits a source IP before persistence', async () => {
   assert.equal(response.statusCode, 429);
   assert.deepEqual(readJson(response.body), { ok: false, error: 'rate_limit_exceeded' });
   assert.equal(saved, false);
-  assert.deepEqual(warnings, [{ event: 'lead_submission_blocked', reason: 'rate_limit' }]);
+  assert.deepEqual(warnings, [{ event: 'lead_submission_blocked', stream_name: 'rate_limit', reason: 'rate_limit' }]);
   assert.doesNotMatch(JSON.stringify(warnings), /203\.0\.113\.10/);
 });
 
