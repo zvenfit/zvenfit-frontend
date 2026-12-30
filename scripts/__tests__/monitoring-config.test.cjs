@@ -441,7 +441,8 @@ test('every log-aggregate chart reads the aggregate service and filters only by 
   );
   // Exact count: a chart that loses both its log metric name and its service drops out of the selection above,
   // and only the count notices. A dashboard change that adds or removes such a chart updates it.
-  assert.equal(aggregateCharts.length, 9, aggregateCharts.map(({ title }) => title).join('; '));
+  // The page-views tile counts twice: the value and the start time of its five-minute bucket.
+  assert.equal(aggregateCharts.length, 10, aggregateCharts.map(({ title }) => title).join('; '));
 
   // Owner's review of 6efe92a: both edits left the old test green. Each must fail on every aggregate chart.
   const mutate = (index, change) => {
@@ -1512,7 +1513,30 @@ test('page-view charts read the total counter and the four class counters, not t
   };
   const output = { project: config.project, cluster: 'default', service: 'logging_aggregates' };
 
-  assert.deepEqual(target('Просмотры страниц за 5 минут'), { ...output, name: 'zvenfit_site_page_views_5m' });
+  const tile = dashboardExport.widgets
+    .map(widget => widget.multiSourceChart)
+    .find(chart => chart?.title === 'Просмотры страниц за 5 минут');
+  const selector = `{project="${config.project}", service="logging_aggregates", cluster="default", name="zvenfit_site_page_views_5m"}`;
+  assert.deepEqual(
+    tile.targets.map(({ name, query, hidden }) => ({ name, query, hidden })),
+    [
+      { name: 'A', query: `alias(${selector}, "Просмотры")`, hidden: false },
+      {
+        name: 'B',
+        query: `alias((timestamps(${selector}) + 10800) * 1000, "Начало пятиминутки, МСК")`,
+        hidden: false,
+      },
+    ],
+  );
+  const [{ downsampling }] = tile.dataSources;
+  assert.equal(downsampling.mode, 'gridInterval');
+  assert.equal(downsampling.gridInterval, '300000');
+  assert.equal(tile.visualizationSettings.aggregation, 'SERIES_AGGREGATION_LAST');
+  assert.equal(tile.visualizationSettings.tilesSettings.showTitle, true);
+  assert.deepEqual(
+    tile.seriesOverrides.map(({ matcher, settings }) => [matcher.query.names, settings.unitFormat]),
+    [[['B'], 'UNIT_DATETIME_UTC']],
+  );
   assert.deepEqual(target('Просмотры страниц по классам трафика'), {
     ...output,
     name: config.trafficAnalytics.trafficClasses.map(item => `zvenfit_site_page_views_${item}_5m`).join('|'),

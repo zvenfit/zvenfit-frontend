@@ -152,7 +152,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "fef6515d-ac36-4e7c-bcf6-77ea09f87eaa"
+              "id": "9b09920b-915b-42eb-bc3d-b33c1271790c"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -251,7 +251,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "903a1a18-a6e8-4c84-9c63-d6aece793b25"
+              "id": "66dbe795-13a2-4249-b68c-b602b6b528aa"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -350,7 +350,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "0abec8e4-199b-4d3c-ba46-b6dcab1a97ec"
+              "id": "3ebf9119-6964-4737-8f3f-eab8a0db237c"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -449,7 +449,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "50a69e72-2262-4321-ae52-53f7a4866521"
+              "id": "0d9cba58-3160-43c6-9ef0-53f0984f60e6"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -548,7 +548,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "0f8fbbd3-ca39-4d47-9a43-8d9aefe54536"
+              "id": "4aa015dc-e961-4065-96b7-ceb892d1dbe5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -647,7 +647,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "12241dc3-cf90-47ee-afb0-607680c59985"
+              "id": "17c30d2a-ecb4-46cd-88ea-d0c204f84f59"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -746,7 +746,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "fe02b7f0-e4b4-453f-be82-ee37297621b5"
+              "id": "8e2f5266-6261-4cae-9374-f1dce4806e2b"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -853,7 +853,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "bfc6bb28-48e3-4d19-93a4-42c8124fb311"
+              "id": "b459625b-bcc2-4fff-b115-9bc7fbe5dc2f"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -966,7 +966,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "6d6adcd8-9b32-467e-826d-62a28d8ba8c5"
+              "id": "f96aaed4-2bce-4785-a46b-5fa8f830bb81"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1065,7 +1065,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "e3e70a70-e5d5-43b3-93a7-ab613f5321a4"
+              "id": "0c1112b7-76ec-4ec0-829e-9f513fb6a472"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1164,7 +1164,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "4dc7a7e1-4032-4819-9b9c-63f8e9165534"
+              "id": "320aacc5-07c9-48b6-8d53-4a640c701db2"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1263,7 +1263,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "29ef1d38-def2-43aa-b40d-7f79a06a1a68"
+              "id": "fe720588-7a34-4ec8-870b-86d5de5636d7"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1362,7 +1362,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "02669921-941e-4729-ac58-c46b6c77972c"
+              "id": "c51afc75-c97e-46ea-9fb5-39e5902493ac"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1475,7 +1475,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "25a5fb6f-1631-4066-ae0c-e05a4685f23d"
+              "id": "ef89bf13-a9cc-498a-a948-713a3244b135"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1574,7 +1574,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "9f49f012-6dc4-4d80-99dc-357dea0a0908"
+              "id": "863b5790-e61b-4508-b41c-3aeb95ce816f"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1606,10 +1606,18 @@
         "targets": [
           {
             "dataSourceId": "474294b5-603d-4d2e-88dd-e0c74ee9305b",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_5m\"}",
+            "query": "alias({project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_5m\"}, \"Просмотры\")",
             "textMode": true,
             "hidden": false,
             "name": "A",
+            "type": "monitoring"
+          },
+          {
+            "dataSourceId": "474294b5-603d-4d2e-88dd-e0c74ee9305b",
+            "query": "alias((timestamps({project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_5m\"}) + 10800) * 1000, \"Начало пятиминутки, МСК\")",
+            "textMode": true,
+            "hidden": false,
+            "name": "B",
             "type": "monitoring"
           }
         ],
@@ -1619,13 +1627,46 @@
             "downsampling": {
               "gridAggregation": "GRID_AGGREGATION_UNSPECIFIED",
               "gapFilling": "GAP_FILLING_UNSPECIFIED",
-              "maxPoints": "100",
-              "mode": "maxPoints"
+              "gridInterval": "300000",
+              "mode": "gridInterval"
             },
             "type": "monitoring"
           }
         ],
-        "seriesOverrides": [],
+        "seriesOverrides": [
+          {
+            "settings": {
+              "name": "",
+              "color": "",
+              "type": "SERIES_VISUALIZATION_TYPE_UNSPECIFIED",
+              "stackName": "",
+              "growDown": false,
+              "yaxisPosition": "YAXIS_POSITION_UNSPECIFIED",
+              "lineWidth": "0",
+              "lineStyle": "LINE_STYLE_UNSPECIFIED",
+              "lineHidingType": "LINE_HIDING_TYPE_UNSPECIFIED",
+              "lineHidingInLegend": false,
+              "lineHidingInTooltip": false,
+              "lineHidingInChart": false,
+              "lineVisibilityInLegend": "LINE_OVERRIDE_VISIBILITY_SETTINGS_UNSPECIFIED",
+              "lineVisibilityInTooltip": "LINE_OVERRIDE_VISIBILITY_SETTINGS_UNSPECIFIED",
+              "lineVisibilityInChart": "LINE_OVERRIDE_VISIBILITY_SETTINGS_UNSPECIFIED",
+              "fill": "FILL_UNSPECIFIED",
+              "fillOpacity": null,
+              "unitFormat": "UNIT_DATETIME_UTC"
+            },
+            "overrideName": "Время",
+            "matcher": {
+              "query": {
+                "names": [
+                  "B"
+                ]
+              },
+              "type": "query"
+            },
+            "id": "b9531714-e613-4a07-ba98-80e17b50283e"
+          }
+        ],
         "overlays": [],
         "id": "7pHUyXLujL-taqAdWUXqh",
         "visualizationSettings": {
@@ -1661,7 +1702,7 @@
           "tilesSettings": {
             "sortOrder": "ASC",
             "sortField": "VALUE",
-            "showTitle": false,
+            "showTitle": true,
             "showValue": true,
             "showSparkline": false,
             "textAlignment": null
@@ -1682,7 +1723,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "87a28618-fa92-4604-9ad0-cdd792cbaf45"
+              "id": "7a271e48-c20f-46a6-ad0f-f0451a1de235"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1781,7 +1822,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "e66339dd-3f17-48dd-92f3-f6d2fc0b61fc"
+              "id": "a7da020d-63b5-437d-80db-7c70b661d1dd"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1880,7 +1921,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "d161a379-e195-45ec-84b8-a85a36350229"
+              "id": "505b1ae1-ea32-4e22-aff4-e0b01998a3ea"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1979,7 +2020,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "8c1eefd4-37b2-47a3-9ebd-47889e282aa2"
+              "id": "979dac30-13da-4cf2-b538-2218f3a15f23"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -2078,7 +2119,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "4c0bc125-3d70-401b-a17e-739817b59c9b"
+              "id": "c43e669e-faf7-48f6-abe5-c60a4cad65c5"
             }
           ],
           "showMode": "CONSTANT_LINE"
