@@ -172,7 +172,7 @@ Live-экспорт из редактора JSON содержит `alertList.wid
 
    `exit=0` — совпадают, `exit=1` — отличия выше; любой другой код — снимок не прочитан (пустой файл, не JSON): остановиться, пустой вывод `diff` тогда ничего не значит.
    Допустимы `widgetScope` и внешний `widget` у `alertList`, если их нет в Git,
-   `thresholds.items[].id`, если панель сохраняли после синхронизации, а также
+   `thresholds.items[].id` и `seriesOverrides[].id` (Monium создаёт их заново при экспорте), а также
    `titleVisibility` у графиков и `textAlignment: null`, если их нет в Git: их добавляет
    Monium (в экспорте 11.12 — у всех графиков и у **Просмотры страниц за 5 минут**). Любое другое
    отличие (запрос или поле виджета, верхний уровень JSON) — не править, diff в #120:
@@ -195,10 +195,10 @@ Live-экспорт из редактора JSON содержит `alertList.wid
    и с `zvenfit_estetika_`. 08.12 на панели: 18 плиток «ZvenFit · …», легенда «18 (22)»;
    плитка heartbeat открывает `…/alerts/<project>_zvenfit_retry_worker_heartbeat/view`.
 5. Повторный экспорт **Без diff** из перезагруженной панели (`p2.json`) сравнить с `p1.json`
-   без ID порогов — после сохранения Monium их меняет (07.12 сменил все 20):
+   без ID порогов и `seriesOverrides` — Monium создаёт их заново при экспорте:
 
    ```bash
-   f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+   f='del(.widgets[].multiSourceChart? | .thresholds?.items[]?.id, .seriesOverrides[]?.id)'
    jq -eS "$f" p1.json > a.json && jq -eS "$f" p2.json > b.json && diff a.json b.json; echo "exit=$?"
    ```
 
@@ -239,7 +239,7 @@ data, уровень и декомпозицию; каналы, статусы �
 строки выполнить и в новой сессии терминала; код завершения — как в п. 1):
 
 ```bash
-f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+f='del(.widgets[].multiSourceChart? | .thresholds?.items[]?.id, .seriesOverrides[]?.id)'
 jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.json; echo "exit=$?"
 ```
 
@@ -250,7 +250,7 @@ issue) — оставить; ошибочная — вернуть только 
 снова п. 4; владельца по diff не установить — откат остановить, diff в #120. `p1.json`
 целиком по п. 2 «Для самой борды» ([Desired-state drift](#desired-state-drift)) — только
 если в diff нет согласованных правок, а во встроенном diff перед **Применить** нет
-других отличий, кроме разобранных ошибочных, ID порогов и `titleVisibility` (п. 2 этого
+других отличий, кроме разобранных ошибочных, ID порогов и `seriesOverrides`, `titleVisibility` (п. 2 этого
 раздела). Если отличий, кроме согласованных, не осталось, а плитки нет, причина не в
 панели: правило в Monium сверить с записью конфига и написать в #120.
 
@@ -284,7 +284,7 @@ Live-борда правится точечно, в **Настройки → JSO
    `main` без этой ветки:
 
    ```bash
-   f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+   f='del(.widgets[].multiSourceChart? | .thresholds?.items[]?.id, .seriesOverrides[]?.id)'
    git show origin/main:scripts/monitoring.dashboard.json > main.json
    jq -eS "$f" p1.json > a.json && jq -eS "$f" main.json > b.json && diff a.json b.json; echo "exit=$?"
    ```
@@ -310,7 +310,7 @@ Live-борда правится точечно, в **Настройки → JSO
    (`git show` здесь не выполнять):
 
    ```bash
-   f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+   f='del(.widgets[].multiSourceChart? | .thresholds?.items[]?.id, .seriesOverrides[]?.id)'
    jq -eS "$f" p1.json > a.json && jq -eS "$f" p1b.json > b.json && diff a.json b.json; echo "exit=$?"
    ```
 
@@ -330,7 +330,7 @@ Live-борда правится точечно, в **Настройки → JSO
 5. Снимок `p2.json` из п. 4 сравнить с `p1.json` (код завершения — как в п. 1):
 
    ```bash
-   f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+   f='del(.widgets[].multiSourceChart? | .thresholds?.items[]?.id, .seriesOverrides[]?.id)'
    jq -eS "$f" p1.json > a.json && jq -eS "$f" p2.json > b.json && diff a.json b.json; echo "exit=$?"
    ```
 
@@ -344,7 +344,7 @@ Live-борда правится точечно, в **Настройки → JSO
    затем **Сохранить** и повторить п. 4 (новый снимок `p2.json`, проверка графиков) и
    этот пункт; непонятно чья —
    diff в #120. Затем экспорт как есть → `scripts/monitoring.dashboard.json` этой ветки:
-   `git diff` файла — только поля, которые добавляет Monium (п. 1), и ID порогов, кроме
+   `git diff` файла — только поля, которые добавляет Monium (п. 1), ID порогов и `seriesOverrides`, кроме
    согласованных соседних правок (ниже). Отличие в одном из девяти целевых полей п. 3
    от ветки — ошибка правки, исправить её на панели по этому пункту. Отличие в `query`,
    `title` или `description` других графиков — согласованная соседняя правка: сохранить
@@ -376,7 +376,7 @@ jq -eS "$g" p2.json > a.json && jq -eS "$g" p2r.json > b.json && diff a.json b.j
 как в п. 1):
 
 ```bash
-f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+f='del(.widgets[].multiSourceChart? | .thresholds?.items[]?.id, .seriesOverrides[]?.id)'
 jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.json; echo "exit=$?"
 ```
 
@@ -397,6 +397,65 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
   без пробелов вокруг `=`). Иначе drift-check покажет расхождение в `dashboard`.
   Обновить описания графиков в `docs/monitoring.md` и `knowledge-base/dashboards.md`,
   а также тесты графиков и `dashboard.runtimeErrors.metricSelector`. Проверки алерта сохранить.
+
+### Графики просмотров страниц: откат
+
+Для двух правок из [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121):
+
+- `query` графиков **Просмотры страниц за 5 минут** и **Просмотры страниц по классам трафика**;
+- вид плитки **Просмотры страниц за 5 минут**: шаг 5 минут, подписи, дата и время начала
+  последней непустой пятиминутки в МСК. Состояние до этой правки — коммит `b8522e5`.
+
+Вторая сделана поверх первой: откат первой возвращает и прежний вид плитки. Команда отката
+из [Панели Cloud Functions](#панели-cloud-functions) эти графики не сравнивает.
+`p1.json` — экспорт **Без diff** до откатываемой правки, `p2.json` — после сохранения и
+перезагрузки панели в последней из них. Нет `p2.json` — взять файл панели из коммита последней
+отметки «панель свободна» по #169 в #120
+(`git show <SHA>:scripts/monitoring.dashboard.json > p2.json`). Нет `p1.json` для отката вида
+плитки — так же взять файл из `b8522e5`. Нет `p1.json` для отката `query` или нет ни
+`p2.json`, ни SHA — не откатывать, разобрать в #120.
+
+1. Если панель уже освобождена, снова взять её в
+   [#120](https://github.com/zvenfit/zvenfit-frontend/issues/120). Свежий экспорт
+   **Без diff** (`p2r.json`) сравнить с применённым состоянием:
+
+   ```bash
+   v='["Просмотры страниц за 5 минут", "Просмотры страниц по классам трафика"] as $n | [.widgets[].multiSourceChart? // empty | select(.title as $t | $n | index($t)) | {title, targets, downsampling: [.dataSources[].downsampling], seriesOverrides: [.seriesOverrides[]? | del(.id)], showTitle: .visualizationSettings.tilesSettings?.showTitle?}] | sort_by(.title) | if map(.title) == $n then . else error("нужен ровно один график с каждым названием") end'
+   jq -eS "$v" p2.json > a.json && jq -eS "$v" p2r.json > b.json && diff a.json b.json; echo "exit=$?"
+   ```
+
+   `exit=0` — продолжать. `exit=1` — графики изменили после применения, `exit=5` — графика
+   нет, он повторяется или файл не читается как JSON. При любом коде,
+   кроме `0`, не откатывать, diff разобрать в #120.
+2. Значения для возврата — `jq "$v" p1.json` (строки уже экранированы для JSON). В
+   **Настройки → JSON** вернуть у этих двух графиков только отличающиеся поля: `targets`
+   (`query`, подпись и второй запрос со временем), `downsampling` (шаг; в панели
+   это объект внутри `dataSources[0]`, без внешних `[ ]` из вывода), `seriesOverrides`
+   (формат времени) и `tilesSettings.showTitle` (показ подписей). Во встроенном diff — только
+   эти поля, затем **Применить**. `p1.json` целиком не загружать: пропали бы более поздние правки соседних
+   графиков.
+3. До **Сохранить** — во второй вкладке свежий экспорт **Без diff** рабочей панели
+   (`p2s.json`) сравнить с `p2r.json`:
+
+   ```bash
+   f='del(.widgets[].multiSourceChart? | .thresholds?.items[]?.id, .seriesOverrides[]?.id)'
+   jq -eS "$f" p2r.json > a.json && jq -eS "$f" p2s.json > b.json && diff a.json b.json; echo "exit=$?"
+   ```
+
+   `exit=0` — **Сохранить**. Иначе не сохранять, diff в #120.
+4. Перезагрузить панель, экспорт — `p3.json`. Команда п. 1 с `p1.json` вместо `p2.json` и
+   `p3.json` вместо `p2r.json` даёт `exit=0`; команда п. 3 для `p2r.json` и `p3.json`
+   показывает только поля из п. 2. Освободить панель в #120.
+
+После отката вида плитки время пятиминутки не показывается, а на длинном периоде шаг может
+быть больше 5 минут, и число — средним. Если ветка с панелью уже слита, отдельным PR
+вернуть в Git поля плитки, её описание и тесты, иначе — в этой же ветке до слияния;
+`trafficAnalytics` не менять.
+
+После отката `query` оба графика снова читают прежнюю метрику `zvenfit_site_page_views_by_class_5m`
+и пусты. Если её уже удалили, откат не нужен: исправлять запросы новых счётчиков.
+Ветку с панелью после этого отката не сливать. Если она уже слита — отдельным PR вернуть в Git эти
+поля панели, `trafficAnalytics` в `scripts/monitoring.config.json`, описания графиков и тесты.
 
 ### Упрощённая политика alert ошибок выполнения
 

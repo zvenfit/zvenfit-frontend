@@ -152,7 +152,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "fbf37ff9-7804-46fd-92f9-cad9bf3b4385"
+              "id": "9b09920b-915b-42eb-bc3d-b33c1271790c"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -251,7 +251,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "564fd291-56dc-4640-a377-e70e3d6b1f58"
+              "id": "66dbe795-13a2-4249-b68c-b602b6b528aa"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -350,7 +350,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "81e1c786-0382-40d6-87d3-fb4c91bf3875"
+              "id": "3ebf9119-6964-4737-8f3f-eab8a0db237c"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -449,7 +449,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "757445fe-4e14-4796-b976-edbe777588e5"
+              "id": "0d9cba58-3160-43c6-9ef0-53f0984f60e6"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -548,7 +548,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "7d79cc4c-2caa-4794-ba73-e4ead28ce0d3"
+              "id": "4aa015dc-e961-4065-96b7-ceb892d1dbe5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -647,7 +647,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "1cd6c4cf-0497-49e1-88d9-c91121a1ff50"
+              "id": "17c30d2a-ecb4-46cd-88ea-d0c204f84f59"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -746,7 +746,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "5a3e8a29-b5d6-4d29-881a-9d61a031473b"
+              "id": "8e2f5266-6261-4cae-9374-f1dce4806e2b"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -853,7 +853,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "c67d39c7-d3de-4872-8b9e-c3863f16041d"
+              "id": "b459625b-bcc2-4fff-b115-9bc7fbe5dc2f"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -966,7 +966,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "cac984a2-e99d-4b41-963d-e0a744cf7b95"
+              "id": "f96aaed4-2bce-4785-a46b-5fa8f830bb81"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1065,7 +1065,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "1e2d3edd-2392-45ab-94d1-04afce6d0085"
+              "id": "0c1112b7-76ec-4ec0-829e-9f513fb6a472"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1164,7 +1164,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "0956fe87-0ada-4472-8194-1b18cdeefd9c"
+              "id": "320aacc5-07c9-48b6-8d53-4a640c701db2"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1263,7 +1263,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "3da0cce4-a256-4892-b50f-ccc26fdd9068"
+              "id": "fe720588-7a34-4ec8-870b-86d5de5636d7"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1362,7 +1362,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "fddf1bb9-dd1f-4fd2-9269-c6509e6479f5"
+              "id": "c51afc75-c97e-46ea-9fb5-39e5902493ac"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1475,7 +1475,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "71262a04-2210-4c71-b263-e8ad68a53b45"
+              "id": "ef89bf13-a9cc-498a-a948-713a3244b135"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1574,7 +1574,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "6d54eb4b-e593-42de-b092-7185e390c70e"
+              "id": "863b5790-e61b-4508-b41c-3aeb95ce816f"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1606,10 +1606,18 @@
         "targets": [
           {
             "dataSourceId": "474294b5-603d-4d2e-88dd-e0c74ee9305b",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_by_class_5m\"}",
+            "query": "alias({project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_5m\"}, \"Просмотры\")",
             "textMode": true,
             "hidden": false,
             "name": "A",
+            "type": "monitoring"
+          },
+          {
+            "dataSourceId": "474294b5-603d-4d2e-88dd-e0c74ee9305b",
+            "query": "alias((timestamps({project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"logging_aggregates\", cluster=\"default\", name=\"zvenfit_site_page_views_5m\"}) + 10800) * 1000, \"Начало пятиминутки, МСК\")",
+            "textMode": true,
+            "hidden": false,
+            "name": "B",
             "type": "monitoring"
           }
         ],
@@ -1619,13 +1627,46 @@
             "downsampling": {
               "gridAggregation": "GRID_AGGREGATION_UNSPECIFIED",
               "gapFilling": "GAP_FILLING_UNSPECIFIED",
-              "maxPoints": "100",
-              "mode": "maxPoints"
+              "gridInterval": "300000",
+              "mode": "gridInterval"
             },
             "type": "monitoring"
           }
         ],
-        "seriesOverrides": [],
+        "seriesOverrides": [
+          {
+            "settings": {
+              "name": "",
+              "color": "",
+              "type": "SERIES_VISUALIZATION_TYPE_UNSPECIFIED",
+              "stackName": "",
+              "growDown": false,
+              "yaxisPosition": "YAXIS_POSITION_UNSPECIFIED",
+              "lineWidth": "0",
+              "lineStyle": "LINE_STYLE_UNSPECIFIED",
+              "lineHidingType": "LINE_HIDING_TYPE_UNSPECIFIED",
+              "lineHidingInLegend": false,
+              "lineHidingInTooltip": false,
+              "lineHidingInChart": false,
+              "lineVisibilityInLegend": "LINE_OVERRIDE_VISIBILITY_SETTINGS_UNSPECIFIED",
+              "lineVisibilityInTooltip": "LINE_OVERRIDE_VISIBILITY_SETTINGS_UNSPECIFIED",
+              "lineVisibilityInChart": "LINE_OVERRIDE_VISIBILITY_SETTINGS_UNSPECIFIED",
+              "fill": "FILL_UNSPECIFIED",
+              "fillOpacity": null,
+              "unitFormat": "UNIT_DATETIME_UTC"
+            },
+            "overrideName": "Время",
+            "matcher": {
+              "query": {
+                "names": [
+                  "B"
+                ]
+              },
+              "type": "query"
+            },
+            "id": "b9531714-e613-4a07-ba98-80e17b50283e"
+          }
+        ],
         "overlays": [],
         "id": "7pHUyXLujL-taqAdWUXqh",
         "visualizationSettings": {
@@ -1661,7 +1702,7 @@
           "tilesSettings": {
             "sortOrder": "ASC",
             "sortField": "VALUE",
-            "showTitle": false,
+            "showTitle": true,
             "showValue": true,
             "showSparkline": false,
             "textAlignment": null
@@ -1682,7 +1723,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "00d05e53-60d5-4cc4-9250-1f89d1533bb5"
+              "id": "7a271e48-c20f-46a6-ad0f-f0451a1de235"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1714,7 +1755,7 @@
         "targets": [
           {
             "dataSourceId": "474294b5-603d-4d2e-88dd-e0c74ee9305b",
-            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"logging_aggregates\", cluster = \"default\", name = \"zvenfit_site_page_views_by_class_5m\"}",
+            "query": "{project = \"folder__b1ge1e4iopttj79hfdfm\", service = \"logging_aggregates\", cluster = \"default\", name = \"zvenfit_site_page_views_browser_like_5m|zvenfit_site_page_views_known_bot_5m|zvenfit_site_page_views_synthetic_5m|zvenfit_site_page_views_unknown_5m\"}",
             "textMode": false,
             "hidden": false,
             "name": "A",
@@ -1781,7 +1822,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "3daa4c63-86aa-453f-8da8-8281a057d478"
+              "id": "a7da020d-63b5-437d-80db-7c70b661d1dd"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1880,7 +1921,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "57a8877b-6b73-4b19-b7c1-c9266d5e17a5"
+              "id": "505b1ae1-ea32-4e22-aff4-e0b01998a3ea"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1979,7 +2020,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "3684b650-2da3-4088-adc3-459244bc8758"
+              "id": "979dac30-13da-4cf2-b538-2218f3a15f23"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -2078,7 +2119,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "7ac25ce5-bfc1-409f-93b5-78f6b6853ed0"
+              "id": "c43e669e-faf7-48f6-abe5-c60a4cad65c5"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -2102,5 +2143,6 @@
   "links": [],
   "overlays": [],
   "annotationsSettings": null,
-  "presetItems": []
+  "presetItems": [],
+  "defaultPresetTitle": ""
 }
