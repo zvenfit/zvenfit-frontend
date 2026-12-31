@@ -129,7 +129,7 @@ Monium может перегенерировать внутренние UUID э�
 `scripts/monitoring.dashboard.json`, число alerts (сейчас 18) в
 `scripts/__tests__/monitoring-config.test.cjs` и `scripts/__tests__/monitoring-drift.test.cjs`,
 а для alert на log aggregate — ещё список log-alerts в `monitoring-config.test.cjs` и
-число `logMetrics` (сейчас 21) в `monitoring-drift.test.cjs`. В [`monitoring.md`](monitoring.md)
+число `logMetrics` (сейчас 25) в `monitoring-drift.test.cjs`. В [`monitoring.md`](monitoring.md)
 там же — строка таблицы [Alerts](monitoring.md#alerts), «Создай … алертов» и Cost estimate.
 Панель правят, когда alert
 уже создан в Monium с ID `<project>_<alert id>`, иначе плитки не будет. Ветку сливают после
@@ -621,8 +621,10 @@ Alarm `> 0.5`, окно 5 мин, задержка 3 мин, «Отсутств�
 `resource_id` (облачный ID функции, а не имя из таблицы Taxonomy). Имя события
 приходит в `message`. Селекторы ниже — production-функций.
 
-В [конфигурации мониторинга](../scripts/monitoring.config.json) десять агрегатов читают
-`__serverless-functions__`: `zvenfit_retry_worker_log_heartbeat_v2_1m`,
+В [конфигурации мониторинга](../scripts/monitoring.config.json) тринадцать агрегатов читают
+`__serverless-functions__`: `zvenfit_lead_storage_errors_v2_1m`,
+`zvenfit_telegram_delivery_failed_v2_1m`, `zvenfit_retry_worker_deferred_v2_1m`,
+`zvenfit_retry_worker_log_heartbeat_v2_1m`,
 `zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
 `zvenfit_schedule_error_fields_1m`,
 `zvenfit_schedule_client_cancellations_5m` и пять счётчиков
@@ -1231,9 +1233,12 @@ alert переключён на агрегат `zvenfit_retry_worker_log_heartbe
    компонент пишет staging-функция, поэтому поиск по подстроке не годится. Записи
    идут примерно раз в минуту, в отдельной минуте записи может не быть. Если
    функцию пересоздадут, обновить `resource_id` здесь, `LEAD_FUNCTION_ID` в
-   `.github/workflows/telegram-delivery-backup.yml` и селектор агрегата
-   `zvenfit_retry_worker_log_heartbeat_v2_1m` (консоль, `monitoring.config.json`,
-   §9 в `monitoring.md`), иначе alert уйдёт в Alarm.
+   `.github/workflows/telegram-delivery-backup.yml` и селекторы агрегатов
+   `zvenfit_retry_worker_log_heartbeat_v2_1m`, `zvenfit_lead_storage_errors_v2_1m`,
+   `zvenfit_telegram_delivery_failed_v2_1m` и `zvenfit_retry_worker_deferred_v2_1m`
+   (консоль, `monitoring.config.json`, тест `monitoring-config.test.cjs`, `monitoring.md`).
+   Со старым ID alert heartbeat уйдёт в Alarm, а остальные три останутся зелёными и ошибок
+   не увидят.
 3. **Прямой heartbeat.** Metrics explorer:
 
    ```text
