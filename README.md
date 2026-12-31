@@ -86,6 +86,7 @@ production и публикует тег версии. Подробности и 
 | Lead API / YDB / Telegram | `functions/lead-intake/src/`                           |
 | Fitbase API               | `functions/fitbase-schedule/src/`                      |
 | Staging Basic authorizer  | `functions/staging-authorizer/src/`                    |
+| Настройки cookie          | `src/scripts/cookie-consent.js`, `src/components/CookieConsent.astro` |
 | Техническая посещаемость  | `src/scripts/traffic-beacon.js`, `functions/site-traffic/` |
 | Сборка и эндпоинты конфигов | `astro.config.mjs`, `src/pages/js/*-config.js.ts`, `src/pages/sitemap.xml.ts`, `src/pages/robots.txt.ts` |
 | Сравнение двух сборок     | `scripts/compare-dist.cjs`, `scripts/lib/`, `scripts/parity-allowlist.json` (ручной инструмент, см. ниже) |
@@ -147,7 +148,7 @@ npm run smoke:production
 
 ## Документация
 
-События форм и переключение тегов GTM: [`docs/form-analytics.md`](docs/form-analytics.md).
+Данные заявки и прежние форматы: [`docs/form-analytics.md`](docs/form-analytics.md).
 
 | Файл                                                                     | Назначение                                                                          |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
@@ -162,4 +163,4 @@ npm run smoke:production
 
 `knowledge-base/` хранится вместе с кодом и может публиковаться только в Git-репозиторий этого проекта. Её нельзя синхронизировать с Wiki, DataCatalog или другой внешней базой знаний. Перед коммитом в ней не должно быть секретов, персональных данных, реальных `.env*` или ключей сервисных аккаунтов.
 
-- [События сайта, инвентаризация целей и переключение GTM](docs/analytics-events.md).
+- [Настройки cookie и профили статистики посещений](docs/analytics-events.md).

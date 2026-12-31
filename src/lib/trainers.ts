@@ -28,13 +28,17 @@ export async function trainerProfiles(): Promise<Record<string, TrainerConfig>> 
   );
 }
 
+export function trainerRoute(slug: string): string {
+  return `/trenery/${slug}/`;
+}
+
 export async function trainerSitemapEntries(): Promise<
   Array<{ route: string; updated: string; changefreq: string; priority: string }>
 > {
   const entries = await getCollection('trainers');
 
   return entries.map(entry => ({
-    route: `/trenery/${entry.id}/`,
+    route: trainerRoute(entry.id),
     updated: entry.data.updated,
     changefreq: entry.data.sitemap.changefreq,
     priority: entry.data.sitemap.priority,

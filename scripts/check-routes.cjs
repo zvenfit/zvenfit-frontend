@@ -139,9 +139,10 @@ function endpointFilesFromAstro(pagesDir) {
     .sort();
 }
 
-function verifyDist({ distDir, expectedRoutes, siteUrl }) {
+function verifyDist({ distDir, expectedRoutes, siteUrl, endpoints = [] }) {
   const errors = [];
-  const distRoutes = listHtml(distDir);
+  const htmlFiles = listHtml(distDir);
+  const distRoutes = htmlFiles.filter(file => !endpoints.includes(file));
 
   if (!fs.existsSync(distDir) || fs.readdirSync(distDir).length === 0) {
     errors.push('dist is empty');
@@ -172,14 +173,14 @@ function verifyDist({ distDir, expectedRoutes, siteUrl }) {
     }
   }
 
-  for (const file of REQUIRED_FILES) {
+  for (const file of new Set([...REQUIRED_FILES, ...endpoints])) {
     if (!fs.existsSync(path.join(distDir, file))) {
       errors.push(`missing required file ${file}`);
     }
   }
 
   let references = 0;
-  for (const route of distRoutes) {
+  for (const route of htmlFiles) {
     const html = fs.readFileSync(path.join(distDir, route), 'utf8');
     for (const reference of readLocalReferences(html)) {
       references += 1;
@@ -219,7 +220,8 @@ function run(argv = process.argv.slice(2)) {
     path.resolve(ROOT_DIR, options.content || 'src/content'),
   );
 
-  const { errors, stats } = verifyDist({ distDir, expectedRoutes, siteUrl });
+  const endpoints = endpointFilesFromAstro(path.resolve(ROOT_DIR, options.pages || 'src/pages'));
+  const { errors, stats } = verifyDist({ distDir, expectedRoutes, siteUrl, endpoints });
 
   if (errors.length > 0) {
     for (const error of errors) {

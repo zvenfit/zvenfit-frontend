@@ -1,5 +1,4 @@
 ---
-import Analytics from '../../components/Analytics.astro';
 import Footer from '../../components/Footer.astro';
 import Menu from '../../components/Menu.astro';
 import Base from '../../layouts/Base.astro';
@@ -8,7 +7,7 @@ import leadForm from '../../scripts/lead-form.js?url';
 
 export const sitemap = { updated: '2026-05-13', changefreq: 'monthly', priority: '0.8' };
 ---
-<Base title="Запись в ZvenFit — Звенигород | пробное занятие 1000 ₽" description="Записаться в фитнес-клуб ZvenFit Звенигород: пробная тренировка 1000₽, консультация по абонементам. Онлайн-запись или звоните ☎ +7 (925) 308-23-23" wfPage="69afcc63a8430506c5715438" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->" hasMaps>
+<Base title="Запись в ZvenFit — Звенигород | пробное занятие 1000 ₽" description="Записаться в фитнес-клуб ZvenFit Звенигород: пробная тренировка 1000₽, консультация по абонементам. Онлайн-запись или звоните ☎ +7 (925) 308-23-23" wfPage="69afcc63a8430506c5715438" wfSite="697f30b67cb029a39716bd07" webflowComments="<!--  This site was created in Webflow. https://webflow.com  --><!--  Last Published: Sun Mar 22 2026 09:06:04 GMT+0000 (Coordinated Universal Time)  -->">
   <div class="grain-overlay">
     </div>
   <Menu variant="plain" secondary={{"label":"вернуться назад","href":"#","dataBack":true,"block":1}} />
@@ -43,7 +42,7 @@ export const sitemap = { updated: '2026-05-13', changefreq: 'monthly', priority:
   </section>
   <div class="divider"></div>
   <Footer location="chekhova" />
-  <Fragment slot="scripts"><Analytics placement="body" gtm="commented" />
+  <Fragment slot="scripts">
   <script is:inline src={imask761} defer></script>
   <script is:inline>
 document.addEventListener("DOMContentLoaded", function(){
@@ -63,7 +62,7 @@ document.addEventListener("DOMContentLoaded", function() {
     btn.addEventListener('click', function(e) {
       e.preventDefault();
       if (history.length <= 1) {
-        window.location.pathname = '/';
+        window.location.assign('/');
       } else {
         history.back();
       }
