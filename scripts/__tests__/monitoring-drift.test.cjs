@@ -28,7 +28,7 @@ const ROOT = path.resolve(__dirname, '../..');
 test('normalizes the desired monitoring resources into a stable read-only contract', () => {
   const normalized = normalizeMonitoringState(config);
 
-  assert.equal(normalized.logMetrics.length, 25);
+  assert.equal(normalized.logMetrics.length, 24);
   assert.equal(normalized.alerts.length, 18);
   assert.equal(normalized.notificationChannels.length, 2);
   assert.equal(normalized.dashboard.runtimeErrors.title, 'Cloud Functions: ошибки');
@@ -251,7 +251,7 @@ test('reports a half-applied migration: new selector with the old grouping', () 
 
 test('ignores ordering-only differences in label and channel collections', () => {
   const snapshot = liveSnapshot();
-  snapshot.logMetrics.find(item => item.id === 'zvenfit_site_page_views_by_class_5m').grouping.reverse();
+  snapshot.logMetrics.find(item => item.id === 'zvenfit_ydb_slow_session_phases_5m').grouping.reverse();
   snapshot.notificationPolicy.channelIds.reverse();
   snapshot.alerts.find(item => item.id === 'zvenfit_function_throttles').decomposeBy.reverse();
   snapshot.dashboard.trafficWidgets.reverse();

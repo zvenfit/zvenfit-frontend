@@ -117,10 +117,9 @@ User-Agent, URL, referrer или `page_view_id` в чужой счётчик н�
 пересчитать [последние 30 минут](https://yandex.cloud/ru/docs/monium/logs/aggregates),
 свежие окна сверяй позже.
 
-Прежняя метрика `zvenfit_site_page_views_by_class_5m` читает `service="default"`,
-`meta.service` и `meta.traffic_class`, которых у записей нет, и остаётся пустой.
-Графики её не читают, новые по ней не добавляй. Удаляется отдельным шагом
-[#121](https://github.com/zvenfit/zvenfit-frontend/issues/121).
+Прежняя метрика `zvenfit_site_page_views_by_class_5m` удалена 31.12.2026
+([#121](https://github.com/zvenfit/zvenfit-frontend/issues/121)): она читала старый источник
+логов и была пустой.
 
 ## Графики
 
