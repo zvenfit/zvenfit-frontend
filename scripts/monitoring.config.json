@@ -359,20 +359,6 @@
       "synthetic": false
     },
     {
-      "id": "zvenfit_site_page_views_by_class_5m",
-      "events": ["site_page_view"],
-      "filters": {
-        "meta.service": "zvenfit-site-traffic",
-        "meta.traffic_class": "*",
-        "host": "*",
-        "resource_id": "*"
-      },
-      "aggregation": "count",
-      "window": "5m",
-      "grouping": ["meta.traffic_class", "meta.application", "meta.service", "resource_id"],
-      "synthetic": false
-    },
-    {
       "id": "zvenfit_site_page_views_5m",
       "events": ["site_page_view"],
       "sourceType": "serverless-functions-log",

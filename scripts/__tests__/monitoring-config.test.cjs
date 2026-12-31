@@ -1572,11 +1572,10 @@ test('page-view charts read the total counter and the four class counters, not t
     name: config.trafficAnalytics.trafficClasses.map(item => `zvenfit_site_page_views_${item}_5m`).join('|'),
   });
   assert.ok(!dashboardExportText.includes('zvenfit_site_page_views_by_class_5m'));
+  assert.ok(!config.logMetrics.some(item => item.id === 'zvenfit_site_page_views_by_class_5m'));
 });
 
 test('technical traffic analytics uses a stateless page-view log and built-in edge metrics', () => {
-  const metric = config.logMetrics.find(item => item.id === 'zvenfit_site_page_views_by_class_5m');
-
   assert.equal(config.trafficAnalytics.cdnResourceId, 'bc8rubabuwzpqqp7rifz');
   assert.equal(config.trafficAnalytics.ingestion, 'browser-beacon-cloud-function-cloud-logging');
   assert.equal(config.trafficAnalytics.productionFunctionName, 'zvenfit-site-traffic');
@@ -1602,20 +1601,6 @@ test('technical traffic analytics uses a stateless page-view log and built-in ed
   assert.equal(config.trafficAnalytics.pageViewsChart.visualization, 'chart');
   assert.equal(config.trafficAnalytics.pageViewsChart.bucket, '5m');
   assert.equal(config.trafficAnalytics.pageViewsChart.pagingAlert, false);
-  assert.deepEqual(metric, {
-    id: 'zvenfit_site_page_views_by_class_5m',
-    events: ['site_page_view'],
-    filters: {
-      'meta.service': 'zvenfit-site-traffic',
-      'meta.traffic_class': '*',
-      host: '*',
-      resource_id: '*',
-    },
-    aggregation: 'count',
-    window: '5m',
-    grouping: ['meta.traffic_class', 'meta.application', 'meta.service', 'resource_id'],
-    synthetic: false,
-  });
   for (const metricName of [
     'edge.requests',
     'edge.requests_status',

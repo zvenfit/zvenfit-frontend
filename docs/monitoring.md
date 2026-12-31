@@ -78,7 +78,6 @@ event `site_page_view` в логи Monium. Monium считает page views пр
 | `edge.requests` | Все CDN-запросы, включая HTML, assets и роботов |
 | `zvenfit_site_page_views_5m` | Записанные в лог события `site_page_view`, включая smoke |
 | `zvenfit_site_page_views_<класс>_5m` | Те же записанные события одного класса: `browser_like`, `known_bot`, `synthetic`, `unknown` |
-| `zvenfit_site_page_views_by_class_5m` | Прежняя метрика, пуста, графики её не читают; удаляется отдельно, [#121](https://github.com/zvenfit/zvenfit-frontend/issues/121) |
 | `edge.requests_status` | Встроенная разбивка CDN по HTTP status |
 | `edge.requests_cache_status` | Встроенная разбивка CDN по cache status |
 | `edge.bytes_sent` | Встроенная скорость отдачи CDN |
@@ -1452,7 +1451,7 @@ paging-alert.
 ## Cost estimate
 
 - Automatic Yandex Cloud metrics and service dashboards: free.
-- Twenty-five log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
+- Twenty-four log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
   no separate price for them; log ingest is billed by written volume.
 - Eighteen alerts: sixteen regular ones and two multi-alerts decomposed by
   `resource_id` over three functions. With all six sub-alerts evaluated all
