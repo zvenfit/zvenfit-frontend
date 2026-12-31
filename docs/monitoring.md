@@ -167,22 +167,33 @@ Lead/schedule автоматически скрывают известные п�
 
 ### 1. YDB/storage errors
 
-- ID: `zvenfit_lead_storage_errors_1m`
-- Window: 1 minute
+- ID: `zvenfit_lead_storage_errors_v2_1m`
+- Window: 1 minute, `count`, без группировки
 - Selector:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production", message=*"lead_storage_error|telegram_delivery_retry_error"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="lead_storage_error|telegram_delivery_retry_error", resource_id="d4ea7c6tcac97hu62rab"}
 ```
+
+Записи функции лежат в `__serverless-functions__` без меток `meta.application`,
+`meta.environment` и `meta.service`, поэтому сайт и окружение задают `project` и
+облачный ID production-функции в `resource_id`. Так же устроены `zvenfit_telegram_delivery_failed_v2_1m` и
+`zvenfit_retry_worker_deferred_v2_1m`. Условия всех трёх проверены на стенде
+([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-8193426361)),
+событие `telegram_delivery_retry_error` не проверялось.
+Прежние `zvenfit_lead_storage_errors_1m`, `zvenfit_telegram_delivery_failed_1m` и
+`zvenfit_retry_worker_deferred_1m` читают `service="default"`, где записей функции нет.
+Они сохранены для отката. Первые два пока читает график панели "Заявки и Telegram:
+ошибки": он останется пустым, даже если alert сработает.
 
 ### 2. Permanent Telegram failures
 
-- ID: `zvenfit_telegram_delivery_failed_1m`
-- Window: 1 minute
+- ID: `zvenfit_telegram_delivery_failed_v2_1m`
+- Window: 1 minute, `count`, без группировки
 - Selector:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="default", meta.application="zvenfit-frontend", meta.environment="production", message=*"telegram_delivery_failed_permanently"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="telegram_delivery_failed_permanently", resource_id="d4ea7c6tcac97hu62rab"}
 ```
 
 ### 3. Fitbase errors
@@ -760,7 +771,9 @@ handler и не может привести к потере заявки. Эта
 обнови `resource_id` в консоли, `scripts/monitoring.config.json`, тесте `monitoring-config.test.cjs`,
 здесь и в [`monitoring-operations.md`](monitoring-operations.md).
 
-Агрегаты `zvenfit_retry_worker_log_heartbeat_v2_1m`, `zvenfit_fitbase_errors_5m`,
+Агрегаты `zvenfit_lead_storage_errors_v2_1m`, `zvenfit_telegram_delivery_failed_v2_1m`,
+`zvenfit_retry_worker_deferred_v2_1m`,
+`zvenfit_retry_worker_log_heartbeat_v2_1m`, `zvenfit_fitbase_errors_5m`,
 `zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_error_fields_1m`,
 `zvenfit_schedule_client_cancellations_5m`
 и пять счётчиков [просмотров](#12-site-page-views)
@@ -807,8 +820,8 @@ Functions, storage alert — две автоматические метрики 
 
 | Alert ID                              | Metric / signal                              | Function | Warning |   Alarm | Window | Delay | No data |
 | ------------------------------------- | -------------------------------------------- | -------- | ------: | ------: | -----: | ----: | ------- |
-| `zvenfit_lead_storage_errors`         | log aggregate `zvenfit_lead_storage_errors_1m` | `max`  |   `> 0` | `> 0.5` |     5m |    3m | OK      |
-| `zvenfit_permanent_telegram_failures` | log aggregate `zvenfit_telegram_delivery_failed_1m` | `max` | `> 0` | `> 0.5` | 5m | 3m | OK |
+| `zvenfit_lead_storage_errors`         | log aggregate `zvenfit_lead_storage_errors_v2_1m` | `max`  |   `> 0` | `> 0.5` |     5m |    3m | OK      |
+| `zvenfit_permanent_telegram_failures` | log aggregate `zvenfit_telegram_delivery_failed_v2_1m` | `max` | `> 0` | `> 0.5` | 5m | 3m | OK |
 | `zvenfit_fitbase_errors`              | log aggregate `zvenfit_fitbase_errors_5m`    | `max`    |   `> 0` | `> 0.5` |    10m |    3m | OK      |
 | `zvenfit_function_runtime_errors`     | `functions_errors` for three production functions; relaxed policy | `max` | `> 0` | `> 0.5` | 5m | 30s | OK |
 | `zvenfit_function_throttles`          | `functions_throttles` for three production functions | `sum` | `> 0` | `> 0.5` | 5m | 30s | OK |
@@ -818,7 +831,7 @@ Functions, storage alert — две автоматические метрики 
 | `zvenfit_slow_ydb_operations`         | log aggregate `zvenfit_ydb_slow_operations_5m`; email only, no repeat | `sum`  | `> 1.5` | `> 2.5` |    10m |    3m | OK      |
 | `zvenfit_rate-limited_leads`          | log aggregate `zvenfit_lead_rate_limited_5m` | `sum`    |   `> 0` |   `> 5` |    10m |    3m | OK      |
 | `zvenfit_persisted_leads_volume`      | log aggregate `zvenfit_leads_persisted_5m`   | `sum`    |  `> 10` |  `> 20` |    10m |    3m | OK      |
-| `zvenfit_retry_worker_deferred`       | log aggregate `zvenfit_retry_worker_deferred_1m` | `sum` | `> 2` | `> 2.5` | 10m | 3m | OK |
+| `zvenfit_retry_worker_deferred`       | log aggregate `zvenfit_retry_worker_deferred_v2_1m` | `sum` | `> 2` | `> 2.5` | 10m | 3m | OK |
 | `zvenfit_retry_worker_heartbeat`      | log aggregate `zvenfit_retry_worker_log_heartbeat_v2_1m` | `max` | `< 0.9` | `< 0.5` | 5m | 3m | Alarm |
 | `zvenfit_telegram_delivery_backlog`   | direct oldest pending age, seconds           | `last`   | `> 600` | `> 1800` |    5m |   30s | OK      |
 | `zvenfit_rate_limit_health_errors`    | log aggregate `zvenfit_rate_limit_errors_5m` | `sum`    |   `> 0` |   `> 2` |    10m |    3m | OK      |
@@ -858,7 +871,7 @@ serverless-инвокации мог нормализовать `DELTA` counter 
 Точный селектор агрегата ошибок сохранения:
 
 ```text
-{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_lead_storage_errors_1m", meta.application="zvenfit-frontend", meta.environment="production", meta.service="zvenfit-lead-intake"}
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_lead_storage_errors_v2_1m"}
 ```
 
 Lead-функция отправляет напрямую в Monium только gauges текущего состояния с
@@ -913,9 +926,12 @@ HTTP-приём не обрабатывает этот результат: ош�
 
 ### Повторные отложенные проходы
 
-Log metric `zvenfit_retry_worker_deferred_1m`: `count`, окно `1m`, event
-`retry_worker_deferred`, production taxonomy и группировка `meta.application`,
-`meta.environment`, `meta.service`, `resource_id`.
+Log metric `zvenfit_retry_worker_deferred_v2_1m`: `count`, окно `1m`, без группировки:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="retry_worker_deferred", resource_id="d4ea7c6tcac97hu62rab"}
+```
+
 Alert `zvenfit_retry_worker_deferred`: `sum > 2.5` за `10m`, задержка `3m`,
 `No data = OK`. Три отложенных прохода вызывают Telegram/email; один или два
 остаются диагностикой. Полная остановка дополнительно покрывается независимым
@@ -1122,7 +1138,7 @@ production-базу нельзя.
 скрипт не читает raw logs, точки метрик и историю доставки. Для проверки доставки
 его сейчас не запускают. По Git (`filters` в `monitoring.config.json`) эти семь
 метрик требуют `meta.service="zvenfit-lead-intake"`, а в payload записей поля
-`service` нет. В селекторах разделов 1–8 «Метрики по логам» выше `meta.service`
+`service` нет. В селекторах с `service="default"` в разделах «Метрики по логам» выше `meta.service`
 нет; какой вариант в консоли, покажет drift-check по live-снимку. Даже совпадение ничего не скажет о
 production: скрипт пишет в группу `default`, а записей приложения в
 `service="default"` за 27.10–26.11.2026 не было, они идут в
@@ -1130,7 +1146,10 @@ production: скрипт пишет в группу `default`, а записей
 [#124](https://github.com/zvenfit/zvenfit-frontend/issues/124).
 Записи не несут `resource_id` production-функций и не попадают в `zvenfit_fitbase_errors_5m`
 (селектор проверен на стенде,
-[#122](https://github.com/zvenfit/zvenfit-frontend/issues/122)).
+[#122](https://github.com/zvenfit/zvenfit-frontend/issues/122)), а также в
+`zvenfit_lead_storage_errors_v2_1m` и `zvenfit_telegram_delivery_failed_v2_1m`, которые
+читают алерты по заявкам. Прежние `zvenfit_lead_storage_errors_1m` и
+`zvenfit_telegram_delivery_failed_1m` входят в эти семь метрик, но алерты их не читают.
 `zvenfit_schedule_runtime_errors_1m`, `zvenfit_schedule_error_fields_1m` и
 `zvenfit_schedule_client_cancellations_5m` проверяются по сохранённым platform logs.
 
@@ -1291,7 +1310,9 @@ npm run check:monitoring-drift -- --snapshot /path/to/monium-live.json
 Снимок также можно передать через stdin: `--snapshot -`. Проверка нормализует
 порядок коллекций и сравнивает операционные поля: имена, selectors, thresholds,
 labels, notification channels и структуру dashboard. Для агрегатов по записям
-функций в `__serverless-functions__` (`zvenfit_retry_worker_log_heartbeat_v2_1m`,
+функций в `__serverless-functions__` (`zvenfit_lead_storage_errors_v2_1m`,
+`zvenfit_telegram_delivery_failed_v2_1m`, `zvenfit_retry_worker_deferred_v2_1m`,
+`zvenfit_retry_worker_log_heartbeat_v2_1m`,
 `zvenfit_fitbase_errors_5m`, `zvenfit_schedule_runtime_errors_1m`,
 `zvenfit_schedule_error_fields_1m`,
 `zvenfit_schedule_client_cancellations_5m` и пять счётчиков
@@ -1431,7 +1452,7 @@ paging-alert.
 ## Cost estimate
 
 - Automatic Yandex Cloud metrics and service dashboards: free.
-- Twenty-one log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
+- Twenty-five log-derived metrics: the Monium pricing page (updated 02.12.2026) lists
   no separate price for them; log ingest is billed by written volume.
 - Eighteen alerts: sixteen regular ones and two multi-alerts decomposed by
   `resource_id` over three functions. With all six sub-alerts evaluated all

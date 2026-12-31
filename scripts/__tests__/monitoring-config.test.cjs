@@ -490,44 +490,48 @@ test('alerts over log aggregates read their own aggregate and filter only by lab
     assert.deepEqual(alertProblems(alert), [], `${alert.id}: ${alert.metricSelector}`);
   }
   // Owner's review of 6efe92a: a contradiction on a grouped label passed.
-  const storage = config.alerts.find(item => item.id === 'zvenfit_lead_storage_errors');
+  const grouped = config.alerts.find(item => item.id === 'zvenfit_monium_metrics_failures');
   for (const extra of [
     'meta.service!="zvenfit-lead-intake"',
     'meta.service="other"',
     'resource_id>0',
     'version_id="never"',
-    'name!="zvenfit_lead_storage_errors_1m"',
+    'name!="zvenfit_monium_metrics_failures_5m"',
   ]) {
-    const alert = { ...storage, metricSelector: storage.metricSelector.replace(/\}$/, `, ${extra}}`) };
+    const alert = { ...grouped, metricSelector: grouped.metricSelector.replace(/\}$/, `, ${extra}}`) };
     assert.notDeepEqual(alertProblems(alert), [], extra);
   }
   assert.notDeepEqual(
     alertProblems({
-      ...storage,
-      metricSelector: storage.metricSelector.replace('cluster="default"', 'cluster="other"'),
+      ...grouped,
+      metricSelector: grouped.metricSelector.replace('cluster="default"', 'cluster="other"'),
     }),
     [],
   );
-  assert.notDeepEqual(alertProblems({ ...storage, decomposeBy: ['version_id'] }), []);
-  const otherService = storage.metricSelector.replace(
+  // Ungrouped aggregate (#124): it emits no meta.* labels, the old filters would match no series.
+  const ungrouped = config.alerts.find(item => item.id === 'zvenfit_lead_storage_errors');
+  const withMeta = ungrouped.metricSelector.replace(/\}$/, ', meta.service="zvenfit-lead-intake"}');
+  assert.notDeepEqual(alertProblems({ ...ungrouped, metricSelector: withMeta }), []);
+  assert.notDeepEqual(alertProblems({ ...grouped, decomposeBy: ['version_id'] }), []);
+  const otherService = grouped.metricSelector.replace(
     'meta.service="zvenfit-lead-intake"',
     'meta.service="zvenfit-fitbase-schedule"',
   );
-  assert.notDeepEqual(alertProblems({ ...storage, metricSelector: otherService }), []);
-  const otherEnvironment = storage.metricSelector.replace(
+  assert.notDeepEqual(alertProblems({ ...grouped, metricSelector: otherService }), []);
+  const otherEnvironment = grouped.metricSelector.replace(
     'meta.environment="production"',
     'meta.environment="staging"',
   );
-  assert.notDeepEqual(alertProblems({ ...storage, metricSelector: otherEnvironment }), []);
+  assert.notDeepEqual(alertProblems({ ...grouped, metricSelector: otherEnvironment }), []);
   // Another aggregate's name, and both markers of an aggregate query gone: metricId still names the aggregate.
-  const sibling = config.logMetrics.find(item => item.id !== storage.metricId).id;
+  const sibling = config.logMetrics.find(item => item.id !== grouped.metricId).id;
   for (const metricSelector of [
-    storage.metricSelector.replace(/name="[^"]+"/, `name="${sibling}"`),
-    storage.metricSelector
+    grouped.metricSelector.replace(/name="[^"]+"/, `name="${sibling}"`),
+    grouped.metricSelector
       .replace('service="logging_aggregates"', 'service="default"')
       .replace(/name="([^"]+)"/, 'name="$1*"'),
   ]) {
-    assert.notDeepEqual(alertProblems({ ...storage, metricSelector }), [], metricSelector);
+    assert.notDeepEqual(alertProblems({ ...grouped, metricSelector }), [], metricSelector);
   }
 
   // An alert over two aggregates (#124): its query must read exactly the aggregates in metricIds.
@@ -1198,18 +1202,44 @@ test('docs show the schedule system-line selectors verbatim and pin the producti
   assert.match(cancellationDocs, /issues\/123#issuecomment-7218760494/);
 });
 
-test('critical lead events use durable log aggregates with exact production selectors', () => {
-  for (const [id, metricId] of [
-    ['zvenfit_lead_storage_errors', 'zvenfit_lead_storage_errors_1m'],
-    ['zvenfit_permanent_telegram_failures', 'zvenfit_telegram_delivery_failed_1m'],
+test('lead alerts read function records through ungrouped aggregates checked on the stand', () => {
+  // Stand run 29.12.2026 (#124): only the project and the function ID differ. The aggregates have no grouping, so
+  // a meta.* filter in the alert would match no series and noData: OK would keep it green.
+  const project = 'folder__b1ge1e4iopttj79hfdfm';
+  const heartbeat = config.logMetrics.find(item => item.id === 'zvenfit_retry_worker_log_heartbeat_v2_1m');
+  const functionId = heartbeat.selector.match(/resource_id="([^"]+)"/)[1];
+  for (const [alertId, metricId, events] of [
+    [
+      'zvenfit_lead_storage_errors',
+      'zvenfit_lead_storage_errors_v2_1m',
+      ['lead_storage_error', 'telegram_delivery_retry_error'],
+    ],
+    [
+      'zvenfit_permanent_telegram_failures',
+      'zvenfit_telegram_delivery_failed_v2_1m',
+      ['telegram_delivery_failed_permanently'],
+    ],
+    ['zvenfit_retry_worker_deferred', 'zvenfit_retry_worker_deferred_v2_1m', ['retry_worker_deferred']],
   ]) {
-    const alert = config.alerts.find(item => item.id === id);
+    assert.deepEqual(
+      config.logMetrics.find(item => item.id === metricId),
+      {
+        id: metricId,
+        events,
+        sourceType: 'serverless-functions-log',
+        selector: `{project="${project}", cluster="default", service="__serverless-functions__", source="user", message="${events.join('|')}", resource_id="${functionId}"}`,
+        aggregation: 'count',
+        window: '1m',
+        grouping: [],
+        synthetic: false,
+      },
+    );
+    const alert = config.alerts.find(item => item.id === alertId);
     assert.equal(alert.metricId, metricId);
-    assert.match(alert.metricSelector, /service="logging_aggregates"/);
-    assert.match(alert.metricSelector, new RegExp(`name="${metricId}"`));
-    assert.match(alert.metricSelector, /meta\.application="zvenfit-frontend"/);
-    assert.match(alert.metricSelector, /meta\.environment="production"/);
-    assert.match(alert.metricSelector, /meta\.service="zvenfit-lead-intake"/);
+    assert.equal(
+      alert.metricSelector,
+      `{project="${project}", cluster="default", service="logging_aggregates", name="${metricId}"}`,
+    );
     assert.equal(alert.delay, '3m');
   }
 });
@@ -1933,7 +1963,7 @@ test('repeated deferred passes page independently of OTLP and successful heartbe
   assert.deepEqual(alert.notificationChannelIds, config.notificationPolicy.channelIds);
   for (const count of [0, 1, 2]) assert.equal(count > alert.alarm, false);
   for (const count of [3, 5, 10]) assert.equal(count > alert.alarm, true);
-  const storage = config.logMetrics.find(item => item.id === 'zvenfit_lead_storage_errors_1m');
+  const storage = config.logMetrics.find(item => item.id === 'zvenfit_lead_storage_errors_v2_1m');
   assert.deepEqual(storage.events, ['lead_storage_error', 'telegram_delivery_retry_error']);
 });
 
