@@ -179,7 +179,8 @@ Lead/schedule автоматически скрывают известные п�
 облачный ID production-функции в `resource_id`. Так же устроены `zvenfit_telegram_delivery_failed_v2_1m` и
 `zvenfit_retry_worker_deferred_v2_1m`. Условия всех трёх проверены на стенде
 ([#124](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-8193426361)),
-событие `telegram_delivery_retry_error` не проверялось.
+событие `telegram_delivery_retry_error` —
+[31.12.2026](https://github.com/zvenfit/zvenfit-frontend/issues/124#issuecomment-8248362204).
 Прежние `zvenfit_lead_storage_errors_1m`, `zvenfit_telegram_delivery_failed_1m` и
 `zvenfit_retry_worker_deferred_1m` читают `service="default"`, где записей функции нет.
 Они сохранены для отката. Первые два пока читает график панели "Заявки и Telegram:
